@@ -68,8 +68,12 @@ test("live model can draw a short cue from script and saved rehearsal before spe
     assert.equal(input.transcript, "");
     assert.equal(input.rehearsal.attempts[0].transcriptExcerpt, "We ran the survey at noon.");
     assert.deepEqual(input.rehearsal.suggestions, ["Explain the control group."]);
-    const cue = input.section === "Study design" ? "Mention the control group"
-      : "Try to mention the control group before you move onto the next section";
+    assert.match(messages[0].content, /Keep the cue in English/);
+    const cue = {
+      "Study design": "Mention the control group",
+      "Data collection": "Try to mention the control group before you move onto the next section",
+      "Chinese script": "准备收尾",
+    }[input.section];
     return Response.json({ choices: [{ message: { content: JSON.stringify({
       cue, confidence: "high", evidence: "Study design in script",
     }) } }] });
@@ -83,4 +87,9 @@ test("live model can draw a short cue from script and saved rehearsal before spe
   await handler({ ...req, body: { ...req.body, section: "Data collection" } }, verbose.res);
   assert.equal(verbose.get().statusCode, 200);
   assert.equal(verbose.get().body.cue, "");
+
+  const translated = response();
+  await handler({ ...req, body: { ...req.body, section: "Chinese script", language: "zh-CN" } }, translated.res);
+  assert.equal(translated.get().statusCode, 200);
+  assert.equal(translated.get().body.cue, "");
 });

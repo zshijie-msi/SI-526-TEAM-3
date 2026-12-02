@@ -244,6 +244,29 @@ try{
   await run(1);await run(2);
   console.log("E2E: two history saves completed");
   assert.ok((await page.locator(".history-panel").innerText()).includes("2 saved runs"));
+  const checkTimerControls = async () => {
+    const setup = page.locator("main > header").getByRole("button", { name: "Back to setup" });
+    const actions = page.locator(".run-actions");
+    assert.equal(await setup.count(), 1);
+    assert.equal(await actions.getByRole("button").count(), 2);
+    assert.equal(await actions.getByRole("button", { name: "Restart current section" }).isVisible(), true);
+    assert.equal(await actions.getByRole("button", { name: "Pause" }).isVisible(), true);
+    return setup;
+  };
+
+  const checkExitDialog = async () => {
+    const dialog = page.getByRole("dialog", { name: "Exit live presentation?" });
+    await dialog.waitFor();
+    assert.deepEqual(await dialog.getByRole("button").allTextContents(), ["Cancel", "Exit"]);
+    const cancel = dialog.getByRole("button", { name: "Cancel", exact: true });
+    const exit = dialog.getByRole("button", { name: "Exit", exact: true });
+    const [left, right] = await Promise.all([cancel.boundingBox(), exit.boundingBox()]);
+    assert.ok(left && right && left.x < right.x && left.y === right.y && left.height === right.height);
+    assert.equal(await cancel.evaluate((button) => getComputedStyle(button).whiteSpace), "nowrap");
+    assert.equal(await exit.evaluate((button) => getComputedStyle(button).whiteSpace), "nowrap");
+    return { cancel, exit };
+  };
+
   const liveInputs = [];
   await page.route("**/api/live-coach", async (route) => {
     const input = route.request().postDataJSON();
@@ -258,6 +281,9 @@ try{
   await page.getByRole("button", { name: "Present", exact: true }).click();
   assert.doesNotMatch(await page.locator("main").innerText(), /Quiet view|Display settings|Screen color|Speaking outline/);
   await page.getByRole("button", { name: "Start", exact: true }).click();
+  const individualSetup = await checkTimerControls();
+  await individualSetup.click();
+  await (await checkExitDialog()).cancel.click();
   const toggle = page.getByRole("button", { name: "AI Sync Cues" });
   const cue = page.locator(".present-cue");
   const timer = page.getByRole("timer", { name: "Section remaining" });
@@ -291,6 +317,33 @@ try{
   await page.getByRole("button", { name: "Resume", exact: true }).click();
   await page.getByRole("button", { name: "Finish presentation", exact: true }).click();
   await page.getByRole("heading", { name: "Presentation complete", exact: true }).waitFor();
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto(origin);
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "language", { configurable: true, value: "zh-CN" });
+  });
+  await page.getByRole("button", { name: /^Group/i }).first().click();
+  await page.getByRole("button", { name: "Start new presentation" }).click();
+  await page.getByRole("textbox", { name: "Presentation title" }).fill("Group rehearsal");
+  const continueToReady = () => page.getByRole("button", { name: "Review presentation" }).click();
+  await continueToReady();
+  await page.getByRole("button", { name: "Rehearse", exact: true }).click();
+  const groupRehearseSetup = await checkTimerControls();
+  await groupRehearseSetup.click();
+  await page.getByRole("heading", { name: "Group setup" }).waitFor();
+  await continueToReady();
+
+  await page.getByRole("button", { name: "Present", exact: true }).click();
+  await page.clock.install();
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  const groupPresentSetup = await checkTimerControls();
+  await page.getByRole("button", { name: "AI Sync Cues" }).click();
+  await page.clock.fastForward(59_000);
+  await page.getByText("Wrap up", { exact: true }).waitFor();
+  await groupPresentSetup.click();
+  await (await checkExitDialog()).exit.click();
+  await page.getByRole("heading", { name: "Group setup" }).waitFor();
+  assert.equal(await page.getByRole("textbox", { name: "Presentation title" }).inputValue(), "Group rehearsal");
   assert.deepEqual(errors,[],"React/browser page errors");
   assert.deepEqual(modelCalls.map(url => new URL(url).pathname),
     ["/api/section-plan", "/api/section-plan", "/api/transcribe", "/api/ai-feedback", "/api/ai-feedback",

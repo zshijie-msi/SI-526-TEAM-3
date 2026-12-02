@@ -110,11 +110,10 @@ export function livePaceCue(args: {
   language?: string;
 }): string | null {
   const { target, sectionElapsed, sectionWords, language = "en-US" } = args;
-  const zh = isChineseLanguage(language);
   if (target > 0) {
     const remaining = target - sectionElapsed;
-    if (remaining <= 0) return zh ? "本节已超时。" : "Over section target.";
-    if (remaining <= 10) return zh ? "准备收尾。" : "Wrap up this section soon.";
+    if (remaining <= 0) return "Over section target.";
+    if (remaining <= 10) return "Wrap up this section soon.";
   }
   return speakingRateCue(sectionWords, sectionElapsed, language);
 }
@@ -139,17 +138,14 @@ export function presentPaceCue({
 }: { target: number; sectionElapsed: number; sectionWords: number; language: string }): string | null {
   const wrapAt = Math.max(target - 7, target * 0.8);
   if (target > 0 && sectionElapsed >= wrapAt) {
-    return isChineseLanguage(language) ? "准备收尾" : "Wrap up";
+    return "Wrap up";
   }
   return speakingRateCue(sectionWords, sectionElapsed, language);
 }
 
 /** Specific but cautious local feedback based on timing and recognized words. */
 export function localSuggestions(metrics: SpeechMetrics): string[] {
-  const chinese = isChineseLanguage(metrics.language);
-  if (metrics.words === 0) return [chinese
-    ? "未识别到语音。"
-    : "No speech detected."];
+  if (metrics.words === 0) return ["No speech detected."];
   const ideas: string[] = [];
   if (metrics.language === "en-US") {
     if (metrics.wpm !== null && metrics.wpm > 175) ideas.push("Try a slower pace.");
@@ -159,18 +155,10 @@ export function localSuggestions(metrics: SpeechMetrics): string[] {
     Math.abs(b.actual - b.target) - Math.abs(a.actual - a.target),
   )[0];
   if (farthest && Math.abs(farthest.actual - farthest.target) > 10) {
-    if (chinese) {
-      ideas.push('“' + farthest.name + '”' +
-        (farthest.actual > farthest.target ? "超时" : "提前结束") +
-        "约 " + Math.round(Math.abs(farthest.actual - farthest.target)) + " 秒。");
-    } else {
-      ideas.push('"' + farthest.name + '" was ' +
-        Math.round(Math.abs(farthest.actual - farthest.target)) + ' seconds ' +
-        (farthest.actual > farthest.target ? "over" : "under") + " its target.");
-    }
+    ideas.push('"' + farthest.name + '" was ' +
+      Math.round(Math.abs(farthest.actual - farthest.target)) + ' seconds ' +
+      (farthest.actual > farthest.target ? "over" : "under") + " its target.");
   }
-  if (!ideas.length) ideas.push(chinese
-    ? "节奏稳定。"
-    : "Steady pacing.");
+  if (!ideas.length) ideas.push("Steady pacing.");
   return ideas;
 }

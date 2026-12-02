@@ -253,7 +253,6 @@ function ConfirmDialog({
   title,
   name,
   body,
-  cancelLabel,
   confirmLabel,
   danger = false,
   onCancel,
@@ -262,7 +261,6 @@ function ConfirmDialog({
   title: string;
   name?: string;
   body?: string;
-  cancelLabel: string;
   confirmLabel: string;
   danger?: boolean;
   onCancel: () => void;
@@ -299,9 +297,9 @@ function ConfirmDialog({
         {body && <p id="confirm-dialog-description">{body}</p>}
         <div className="delete-presentation-actions">
           <Button autoFocus onClick={onCancel} variant="secondary">
-            {cancelLabel}
+            Cancel
           </Button>
-          <Button icon={danger ? "trash" : undefined} onClick={onConfirm} variant={danger ? "danger" : "primary"}>
+          <Button onClick={onConfirm} variant={danger ? "danger" : "primary"}>
             {confirmLabel}
           </Button>
         </div>
@@ -403,6 +401,40 @@ function Button({
       {icon && <Icon name={icon} />}
       {children}
     </button>
+  );
+}
+
+function RunHeader({ className, onSetup, onHome }: {
+  className: string;
+  onSetup: () => void;
+  onHome: () => void;
+}) {
+  return (
+    <header className={className}>
+      <Button ariaLabel="Back to setup" className="run-setup" icon="chevron-left" onClick={onSetup} variant="ghost">
+        Setup
+      </Button>
+      <Button className="home-button run-home" icon="home" onClick={onHome} variant="ghost">
+        Home
+      </Button>
+    </header>
+  );
+}
+
+function RunActions({ running, onRestart, onToggle }: {
+  running: boolean;
+  onRestart: () => void;
+  onToggle: () => void;
+}) {
+  return (
+    <div className="run-actions">
+      <Button ariaLabel="Restart current section" icon="restart" onClick={onRestart} variant="secondary">
+        Restart
+      </Button>
+      <Button icon={running ? "pause" : "play"} onClick={onToggle} variant="secondary">
+        {running ? "Pause" : "Resume"}
+      </Button>
+    </div>
   );
 }
 
@@ -931,14 +963,21 @@ export default function App() {
     });
   };
 
-  const resetToSetup = () => {
-    if (screen === "present") { setPresentExitDestination("setup"); return; }
-    if (screen === "rehearse") speechCoach.reset();
+  const openRunSetup = () => {
+    if (screen === "rehearse" || screen === "present") speechCoach.reset();
     clock.current.since = null;
     setIsRunning(false);
     setScreen("setup");
     setEditingId(null);
     window.scrollTo(0, 0);
+  };
+
+  const resetToSetup = () => {
+    if (screen === "present") {
+      setPresentExitDestination("setup");
+    } else {
+      openRunSetup();
+    }
   };
 
   // Leaving keeps the autosaved draft exactly as it was (including an open editor).
@@ -954,6 +993,18 @@ export default function App() {
     stopEditing();
     setScreen("concepts");
     window.scrollTo(0, 0);
+  };
+
+  const confirmPresentExit = () => {
+    setPresentExitDestination(null);
+    if (presentExitDestination === "setup") {
+      openRunSetup();
+    } else {
+      speechCoach.reset();
+      stopEditing();
+      setScreen("concepts");
+      window.scrollTo(0, 0);
+    }
   };
 
   const openLibrary = (mode: PresentationMode = presentationMode) => {
@@ -1291,7 +1342,6 @@ export default function App() {
   const confirmDialog = pendingConfirm && (
     pendingConfirm.kind === "delete" ? (
       <ConfirmDialog
-        cancelLabel="Keep it"
         confirmLabel="Delete"
         danger
         name={pendingConfirm.presentation.title}
@@ -1301,7 +1351,6 @@ export default function App() {
       />
     ) : pendingConfirm.kind === "discard" ? (
       <ConfirmDialog
-        cancelLabel="Keep draft"
         confirmLabel="Discard"
         danger
         name={pendingDraftName}
@@ -1311,7 +1360,6 @@ export default function App() {
       />
     ) : (
       <ConfirmDialog
-        cancelLabel="Keep my draft"
         confirmLabel={pendingConfirm.kind === "replace-new" ? "Start new" : "Open anyway"}
         name={pendingDraftName}
         onCancel={() => setPendingConfirm(null)}
@@ -2162,11 +2210,7 @@ export default function App() {
       : "";
     return (
       <main className="present-screen">
-        <div className="present-screen__top">
-          <Button className="present-home-button" icon="home" onClick={goHome} variant="ghost">
-            Home
-          </Button>
-        </div>
+        <RunHeader className="present-screen__top" onSetup={resetToSetup} onHome={goHome} />
 
         <section className="present-stage">
           <h1>{current.name}</h1>
@@ -2188,17 +2232,7 @@ export default function App() {
           </div>
         </section>
 
-        <div className="present-actions">
-          <Button ariaLabel="Go back to setup" icon="edit" onClick={resetToSetup} variant="ghost">
-            Setup
-          </Button>
-          <Button ariaLabel="Restart current section" icon="restart" onClick={restartCurrentSection} variant="ghost">
-            Restart
-          </Button>
-          <Button icon={isRunning ? "pause" : "play"} onClick={toggleTimer} variant="ghost">
-            {isRunning ? "Pause" : "Resume"}
-          </Button>
-        </div>
+        <RunActions running={isRunning} onRestart={restartCurrentSection} onToggle={toggleTimer} />
         <button className="present-advance" onClick={nextPresentationSection} type="button">
           <span>
             {isLast ? "Finish presentation" : "Next section"}
@@ -2208,7 +2242,8 @@ export default function App() {
         </button>
 
         {presentExitDestination && (
-          <ConfirmDialog title="Exit live presentation?" body="This run won’t be saved." cancelLabel="Keep presenting" confirmLabel="Exit presentation" danger onCancel={() => setPresentExitDestination(null)} onConfirm={() => { const destination=presentExitDestination; setPresentExitDestination(null); clock.current.since=null; setIsRunning(false); setAutosaveOn(false); setScreen(destination === "setup" ? "setup" : "concepts"); }}/>
+          <ConfirmDialog title="Exit live presentation?" body="This run won’t be saved."
+            confirmLabel="Exit" danger onCancel={() => setPresentExitDestination(null)} onConfirm={confirmPresentExit} />
         )}
       </main>
     );
@@ -2280,15 +2315,7 @@ export default function App() {
     const progress = Math.min(100, (sectionElapsed / current.target) * 100);
     return (
       <main className={`timer-screen mode--${presentationMode} timer-color--muted ${isOver ? "timer-screen--over" : ""}`}>
-        <header className="timer-header">
-          <Button ariaLabel="Back to setup" className="rehearsal-setup" icon="chevron-left"
-            onClick={resetToSetup} variant="ghost">
-            Setup
-          </Button>
-          <Button className="home-button" icon="home" onClick={goHome} variant="ghost">
-            Home
-          </Button>
-        </header>
+        <RunHeader className="timer-header" onSetup={resetToSetup} onHome={goHome} />
         <section className="timer-content">
           <div className="timer-position">
             <span>{isLast ? "Last section" : `Section ${activeIndex + 1} of ${sections.length}`}</span>
@@ -2320,25 +2347,7 @@ export default function App() {
             error={speechCoach.error} transcript={speechCoach.transcript} interim={speechCoach.interim}
             onToggle={speechCoach.setEnabled} />
           <div className="timer-controls">
-            <div className="rehearsal-actions">
-              <Button
-                ariaLabel="Restart current section"
-                className="pause-button"
-                icon="restart"
-                onClick={restartCurrentSection}
-                variant="secondary"
-              >
-                Restart
-              </Button>
-              <Button
-                className="pause-button"
-                icon={isRunning ? "pause" : "play"}
-                onClick={toggleTimer}
-                variant="secondary"
-              >
-                {isRunning ? "Pause" : "Resume"}
-              </Button>
-            </div>
+            <RunActions running={isRunning} onRestart={restartCurrentSection} onToggle={toggleTimer} />
             <Button className="next-button button--full" onClick={nextSection}>
               {isLast ? "Finish" : "Next section"} <Icon name="chevron-right" />
             </Button>

@@ -53,15 +53,11 @@ export function buildSpeechFeedback(sections: RehearsalSpeechSection[], language
     const sectionName = section.name;
     const seconds = Math.round(section.capturedSeconds);
     const units = section.capturedUnits;
-    if (seconds >= 10 && units > 0 && units / seconds <= 0.35 && !chinese) {
+    if (seconds >= 10 && units > 0 && units / seconds <= (chinese ? 0.5 : 0.35)) {
+      const unit = chinese ? "character" : "word";
       patterns.push({
         sectionName, priority: 3,
-        suggestion: `The mic was on for about ${seconds}s and captured ${units} ${units === 1 ? "word" : "words"}. Check the transcript. If it matches, rehearse this section starting with one complete sentence.`,
-      });
-    } else if (seconds >= 10 && units > 0 && units / seconds <= 0.5 && chinese) {
-      patterns.push({
-        sectionName, priority: 3,
-        suggestion: `麦克风开启约 ${seconds} 秒，识别到约 ${units} 字。先确认是否有漏识别。如果转录符合实际，试着先用一个完整句子说出这一段的重点。`,
+        suggestion: `The mic was on for about ${seconds}s and captured ${units} ${unit}${units === 1 ? "" : "s"}. Check the transcript. If it matches, rehearse this section starting with one complete sentence.`,
       });
     } else if (language.startsWith("en") && seconds >= 10 && units / seconds >= 3.5) {
       patterns.push({
@@ -78,9 +74,7 @@ export function buildSpeechFeedback(sections: RehearsalSpeechSection[], language
     if (filler && filler[1] >= 2) {
       patterns.push({
         sectionName, quote: fillerMatches[normalizedFillers.indexOf(filler[0])], priority: 2,
-        suggestion: chinese
-          ? `这个口头语出现了 ${filler[1]} 次。下一遍试着用短停顿代替，再接着说下一个意思。`
-          : `This filler appeared ${filler[1]} times. Try replacing it with a short pause before the next idea.`,
+        suggestion: `This filler appeared ${filler[1]} times. Try replacing it with a short pause before the next idea.`,
       });
     }
 
@@ -88,9 +82,7 @@ export function buildSpeechFeedback(sections: RehearsalSpeechSection[], language
     if (repeat && repeat[0].toLowerCase() !== filler?.[0]) {
       patterns.push({
         sectionName, quote: repeat[0], priority: 1,
-        suggestion: chinese
-          ? `这处措辞出现了 ${repeat[1]} 次。重练时试着合并意思相同的部分，再接下一个要点。`
-          : `This wording appeared ${repeat[1]} times. If those uses make the same point, combine them into one clear sentence.`,
+        suggestion: `This wording appeared ${repeat[1]} times. If those uses make the same point, combine them into one clear sentence.`,
       });
     }
   }
@@ -107,9 +99,7 @@ export function buildSpeechFeedback(sections: RehearsalSpeechSection[], language
     suggestions,
     practicePrompt: excerpt ? {
       sectionName: excerpt.sectionName, quote: excerpt.quote.slice(0, 160),
-      suggestion: chinese
-        ? "重练这一处时，先用一句话说出重点，再补一个具体例子。"
-        : "Try leading with the main point in one sentence, then give one concrete example.",
+      suggestion: "Try leading with the main point in one sentence, then give one concrete example.",
     } : null,
   };
 }
