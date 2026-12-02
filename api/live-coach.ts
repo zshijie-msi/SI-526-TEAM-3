@@ -58,7 +58,8 @@ export default async function handler(req: CoachRequest, res: CoachResponse) {
     return res.status(400).json({ error: "Add speech or a script for live cues." });
   }
 
-  const fingerprint = createHash("sha256").update(section).digest("hex");
+  const address = req.headers?.["x-vercel-forwarded-for"];
+  const fingerprint = createHash("sha256").update(JSON.stringify([address, section])).digest("hex");
   const now = Date.now();
   const last = recent.get(fingerprint) ?? 0;
   if (now - last < 12_000) return res.status(429).json({ error: "Please wait before the next live check." });

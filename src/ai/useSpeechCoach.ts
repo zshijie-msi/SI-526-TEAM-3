@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { SpeechSegment } from "./metrics";
-import { startRelayRecognition } from "./qwenClient";
+import { startCloudTranscription } from "./cloudTranscription";
 
 interface SpeechAlternative { transcript: string }
 interface SpeechResult { isFinal: boolean; 0: SpeechAlternative }
@@ -36,23 +36,23 @@ export function useSpeechCoach({
   active,
   sectionId,
   totalElapsed,
+  script,
 }: {
   active: boolean;
   sectionId: number;
   totalElapsed: number;
+  script: string;
 }) {
   const [enabled, setEnabled] = useState(false);
-  const [language, setLanguage] = useState("en-US");
-  const [provider, setProvider] = useState<"browser" | "qwen">("browser");
-  const [relayCode, setRelayCode] = useState("");
-  const relayUrl = import.meta.env.VITE_ASR_RELAY_URL ?? "";
-  const relayConfigured = Boolean(relayUrl && import.meta.env.VITE_ASR_RELAY_ENABLED === "true");
-  const relayIsMock = import.meta.env.VITE_ASR_RELAY_MODE === "mock";
+  const [browserFallback, setBrowserFallback] = useState(false);
+  const cloudConfigured = import.meta.env.VITE_AI_PAID_REVIEW_ENABLED === "true" &&
+    Boolean(window.AudioContext && navigator.mediaDevices?.getUserMedia);
+  const useCloud = cloudConfigured && !browserFallback;
+  const browserLanguage = /\p{Script=Han}/u.test(script) ? "zh-CN" : navigator.language || "en-US";
   const [segments, setSegments] = useState<SpeechSegment[]>([]);
   const [interim, setInterim] = useState<{ text: string; sectionId: number } | null>(null);
   const [error, setError] = useState("");
-  const [listening, setListening] = useState(false);
-  const [transcriptPending, setTranscriptPending] = useState(false);
+  const [pendingTranscripts, setPendingTranscripts] = useState(0);
   const [captureSecondsBySection, setCaptureSecondsBySection] = useState<Record<number, number>>({});
   const [restartRevision, setRestartRevision] = useState(0);
   const captureRevision = useRef(0);
@@ -61,16 +61,16 @@ export function useSpeechCoach({
   const elapsed = useRef(totalElapsed);
   elapsed.current = totalElapsed;
 
-  const available = provider === "browser"
-    ? Boolean(recognitionConstructor()) : relayConfigured;
+  const available = cloudConfigured || Boolean(recognitionConstructor());
+  const language = segments[segments.length - 1]?.language ?? browserLanguage;
   const reset = () => {
     runRevision.current++;
     setEnabled(false);
     setSegments([]);
     setInterim(null);
     setError("");
-    setListening(false);
-    setTranscriptPending(false);
+    setPendingTranscripts(0);
+    setBrowserFallback(false);
     setCaptureSecondsBySection({});
   };
   const restartSection = () => {
@@ -82,8 +82,7 @@ export function useSpeechCoach({
   };
 
   useEffect(() => {
-    if (!enabled || !active || provider !== "browser") {
-      setListening(false);
+    if (!enabled || !active || useCloud) {
       setInterim(null);
       return;
     }
@@ -102,7 +101,7 @@ export function useSpeechCoach({
     const captureRun = runRevision.current;
     const sameRun = () => captureRun === runRevision.current;
     const recognition = new Constructor();
-    recognition.lang = language;
+    recognition.lang = browserLanguage;
     recognition.continuous = true;
     recognition.interimResults = true;
     let audioStartedAt: number | null = null;
@@ -134,7 +133,7 @@ export function useSpeechCoach({
             text: words,
             sectionId,
             atSecond: elapsed.current,
-            language,
+            language: browserLanguage,
           });
         } else {
           interimPart = words;
@@ -163,10 +162,10 @@ export function useSpeechCoach({
       try {
         recognition.start();
         started = true;
-        setListening(true);
         setError("");
       } catch {
-        setListening(false);
+        setError("Transcription unavailable.");
+        setEnabled(false);
       }
     };
 
@@ -177,7 +176,6 @@ export function useSpeechCoach({
         finishCapture();
         return;
       }
-      setListening(false);
       setInterim(null);
       if (!disposed && !stopForError) restartTimer = window.setTimeout(start, 700);
     };
@@ -200,17 +198,13 @@ export function useSpeechCoach({
       if (restartTimer !== null) window.clearTimeout(restartTimer);
       if (!started) {
         detach();
-        if (started) {
-          try { recognition.stop(); } catch { /* Browser already stopped. */ }
-        }
         return;
       }
 
       // Await the final result for this section before opening another recognizer.
       // The timer stays responsive even if the browser never reports an end event.
       if (sameRun()) {
-        setTranscriptPending(true);
-        setListening(false);
+        setPendingTranscripts((count) => count + 1);
         setInterim(null);
       }
       let resolveDrain: () => void = () => {};
@@ -220,67 +214,74 @@ export function useSpeechCoach({
         window.clearTimeout(timeout);
         detach();
         draining.current = null;
-        if (sameRun()) setTranscriptPending(false);
+        if (sameRun()) setPendingTranscripts((count) => Math.max(0, count - 1));
         resolveDrain();
       };
       try { recognition.stop(); } catch { finishCapture(); }
     };
-  }, [enabled, active, language, provider, sectionId, restartRevision]);
+  }, [enabled, active, browserLanguage, useCloud, sectionId, restartRevision]);
 
   useEffect(() => {
-    if (!enabled || !active || provider !== "qwen") return;
-    if (!relayConfigured || relayCode.length < 24) {
-      setError("The private relay URL and access code are required.");
-      setEnabled(false);
-      return;
-    }
-    setError("");
-    let disposed = false;
-    const stop = startRelayRecognition({
-      url: relayUrl,
-      accessCode: relayCode,
-      language,
-      onReady: () => { if (!disposed) { setListening(true); setError(""); } },
-      onFinal: (text, locale) => {
-        if (disposed) return;
-        setInterim(null);
-        setSegments((current) => [...current, {
-          text, sectionId,
-          atSecond: elapsed.current, language: locale,
-        }]);
+    if (!enabled || !active || !useCloud) return;
+    const captureRun = runRevision.current;
+    const sameRun = () => captureRun === runRevision.current;
+    let audioStartedAt: number | null = null;
+    let failed = false;
+
+    const capture = startCloudTranscription({
+      onReady: () => {
+        audioStartedAt = performance.now();
+        setError("");
       },
-      onPartial: (text) => { if (!disposed) setInterim({ text, sectionId }); },
-      onError: (message) => {
-        if (disposed) return;
-        setError(message);
-        setListening(false);
-        setEnabled(false);
+      getElapsed: () => elapsed.current,
+      onTranscript: (text, atSecond) => {
+        if (!sameRun() || captureRevision.current !== restartRevision) return;
+        const locale = /\p{Script=Han}/u.test(text) ? "zh-CN" : "en-US";
+        setSegments((current) => [...current, { text, sectionId, atSecond, language: locale }]
+          .sort((a, b) => a.atSecond - b.atSecond));
+      },
+      onError: (permissionDenied) => {
+        failed = true;
+        if (!sameRun()) return;
+        if (!permissionDenied && recognitionConstructor()) {
+          setBrowserFallback(true);
+        } else {
+          setError(permissionDenied ? "Allow microphone access in your browser." : "Transcription unavailable.");
+          setEnabled(false);
+        }
       },
     });
     return () => {
-      disposed = true;
-      stop();
-      setListening(false);
-      setInterim(null);
+      const keepLastWords = !failed && sameRun() && captureRevision.current === restartRevision;
+      if (audioStartedAt !== null && keepLastWords) {
+        const seconds = (performance.now() - audioStartedAt) / 1000;
+        setCaptureSecondsBySection((current) => ({
+          ...current, [sectionId]: (current[sectionId] ?? 0) + seconds,
+        }));
+        setPendingTranscripts((count) => count + 1);
+        void capture.stop(true).finally(() => {
+          if (sameRun()) setPendingTranscripts((count) => Math.max(0, count - 1));
+        });
+      } else {
+        void capture.stop(false);
+      }
     };
-  }, [enabled, active, provider, language, relayCode, relayUrl, relayConfigured, sectionId, restartRevision]);
+  }, [enabled, active, useCloud, sectionId, restartRevision]);
 
   return {
     available,
     enabled,
-    setEnabled,
+    setEnabled: (next: boolean) => {
+      if (next) {
+        setError("");
+        setBrowserFallback(false);
+      }
+      setEnabled(next);
+    },
     language,
-    setLanguage,
-    provider,
-    setProvider,
-    relayCode,
-    setRelayCode,
-    relayConfigured,
-    relayIsMock,
-    listening,
     error,
     segments,
-    transcriptPending,
+    transcriptPending: pendingTranscripts > 0,
     captureSecondsBySection,
     restartSection,
     interim: interim?.sectionId === sectionId ? interim.text : "",

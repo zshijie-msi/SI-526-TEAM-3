@@ -4,7 +4,7 @@ import type { liveRehearsalContext } from "./historyInsights";
 
 export function useLiveFeedback({
   running, screen, segments, interim, language, sectionId, sectionName,
-  sectionElapsed, target, script, rehearsalContext, accessCode, onAccessDenied,
+  sectionElapsed, target, script, rehearsalContext,
 }: {
   running: boolean;
   screen: string;
@@ -17,23 +17,18 @@ export function useLiveFeedback({
   target: number;
   script: string;
   rehearsalContext?: ReturnType<typeof liveRehearsalContext>;
-  accessCode: string;
-  onAccessDenied(): void;
 }) {
   const configured = import.meta.env.VITE_AI_LIVE_FEEDBACK_ENABLED === "true" ||
     import.meta.env.VITE_AI_LIVE_MOCK === "true";
   const [enabled, setEnabled] = useState(false);
   const [cue, setCue] = useState<{ text: string; sectionId: number } | null>(null);
   const [error, setError] = useState("");
-  const [rejectedCode, setRejectedCode] = useState("");
   const [revision, setRevision] = useState(0);
-  const latest = useRef({ segments, interim, language, sectionName, sectionElapsed, target, script, rehearsalContext, onAccessDenied });
-  latest.current = { segments, interim, language, sectionName, sectionElapsed, target, script, rehearsalContext, onAccessDenied };
+  const latest = useRef({ segments, interim, language, sectionName, sectionElapsed, target, script, rehearsalContext });
+  latest.current = { segments, interim, language, sectionName, sectionElapsed, target, script, rehearsalContext };
 
   const lastChecks = useRef(new Map<number, { text: string | null; at: number; lastCue: string }>());
   const runRequests = useRef(0);
-  const code = accessCode.trim();
-  const needsCode = code.length < 24 || code === rejectedCode;
 
   const restartSection = () => {
     setCue(null);
@@ -52,7 +47,7 @@ export function useLiveFeedback({
   };
 
   useEffect(() => {
-    if (!configured || !enabled || !running || screen !== "present" || needsCode) return;
+    if (!configured || !enabled || !running || screen !== "present") return;
     const controller = new AbortController();
     let pending = false;
     let stopChecks = false;
@@ -77,7 +72,7 @@ export function useLiveFeedback({
       try {
         const response = await fetch("/api/live-coach", {
           method: "POST", signal: controller.signal,
-          headers: { "Content-Type": "application/json", "X-AI-Demo-Code": code },
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             transcript, language: input.language, script,
             section: input.sectionName.slice(0, 100),
@@ -87,13 +82,6 @@ export function useLiveFeedback({
           }),
         });
         if (controller.signal.aborted) return;
-        if (response.status === 403) {
-          setRejectedCode(code);
-          setEnabled(false);
-          setError("Check the access code");
-          latest.current.onAccessDenied();
-          return;
-        }
         if (response.status === 429) {
           lastChecks.current.set(sectionId, { text: null, at: now, lastCue: last?.lastCue ?? "" });
           return;
@@ -123,7 +111,7 @@ export function useLiveFeedback({
       window.clearInterval(timer);
       controller.abort();
     };
-  }, [configured, enabled, running, screen, sectionId, revision, code, needsCode]);
+  }, [configured, enabled, running, screen, sectionId, revision]);
 
   useEffect(() => {
     if (!cue) return;
@@ -132,7 +120,7 @@ export function useLiveFeedback({
   }, [cue]);
 
   return {
-    configured, enabled, needsCode, error, reset, restartSection,
+    configured, enabled, error, reset, restartSection,
     setEnabled: (next: boolean) => {
       setEnabled(next);
       setError("");

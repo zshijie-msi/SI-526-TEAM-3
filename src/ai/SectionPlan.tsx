@@ -1,33 +1,45 @@
 import { useEffect, useRef, useState } from "react";
-import { PreviewAccessField } from "./PreviewAccessField";
 
 type ExistingSection = { name: string; target: number };
 export type PlannedSection = { name: string; purpose: string; seconds: number; existingIndex: number | null };
 type Preview = { sections: PlannedSection[]; replacesExisting: boolean };
 
+function readTime(value: string) {
+  const parts = /^(\d{1,3}):([0-5]\d)$/.exec(value.trim());
+  return parts ? Number(parts[1]) * 60 + Number(parts[2]) : 0;
+}
+
 export function SectionPlan({
-  target, title, sections, script, onScriptChange, code, onCodeChange, onApply, formatTime,
+  target, title, sections, script, onScriptChange, onApply, formatTime,
 }: {
   target: number;
   title: string;
   sections: ExistingSection[];
   script: string;
   onScriptChange(script: string): void;
-  code: string;
-  onCodeChange(code: string): void;
   onApply(sections: PlannedSection[]): void;
   formatTime(seconds: number): string;
 }) {
   const [open, setOpen] = useState(false);
   const [preview, setPreview] = useState<Preview | null>(null);
+  const [draft, setDraft] = useState<Array<{ name: string; time: string }>>([]);
   const [loading, setLoading] = useState(false);
   const pending = useRef<AbortController | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => () => pending.current?.abort(), []);
 
+  const parsedDraft = draft.map(({ name, time }) => ({ name: name.trim(), seconds: readTime(time) }));
+  const proposedTotal = parsedDraft.reduce((sum, section) => sum + section.seconds, 0);
+  const validPlan = parsedDraft.length > 0 && proposedTotal === target &&
+    parsedDraft.every(({ name, seconds }) => name && seconds > 0);
+
+  const updateDraft = (index: number, update: Partial<(typeof draft)[number]>) => {
+    setDraft((current) => current.map((section, position) => position === index ? { ...section, ...update } : section));
+  };
+
   const generate = async () => {
-    if (pending.current || code.trim().length < 24) return;
+    if (pending.current) return;
     const controller = new AbortController();
     pending.current = controller;
     setLoading(true);
@@ -36,7 +48,7 @@ export function SectionPlan({
     try {
       const response = await fetch("/api/section-plan", {
         method: "POST", signal: controller.signal,
-        headers: { "Content-Type": "application/json", "X-AI-Demo-Code": code.trim() },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           targetSeconds: target, title: title.trim().slice(0, 160), script: script.trim(),
           sections: sections.map(({ name, target }) => ({ name: name.slice(0, 100), seconds: target })),
@@ -48,7 +60,10 @@ export function SectionPlan({
           result.sections.reduce((sum, section) => sum + section.seconds, 0) !== target) {
         throw new Error("The suggested times did not add up. Try again.");
       }
-      if (!controller.signal.aborted) setPreview(result);
+      if (!controller.signal.aborted) {
+        setDraft(result.sections.map(({ name, seconds }) => ({ name, time: formatTime(seconds) })));
+        setPreview(result);
+      }
     } catch (cause) {
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Couldn't generate a plan.");
     } finally {
@@ -70,8 +85,7 @@ export function SectionPlan({
           setError("");
         }} />
       {!script.trim() && <p id="section-plan-estimate">The plan is an estimate without a script.</p>}
-      <PreviewAccessField id="plan-ai-code" code={code} onChange={onCodeChange} />
-      <button type="button" onClick={() => { void generate(); }} disabled={loading || code.trim().length < 24}>
+      <button type="button" onClick={() => { void generate(); }} disabled={loading}>
         {loading ? "Generating…" : "Generate section plan"}
       </button>
       {error && <p role="alert">{error}</p>}
@@ -81,12 +95,22 @@ export function SectionPlan({
           <ol>
             {preview.sections.map((section, index) => (
               <li key={index}>
-                <strong>{section.name} · {formatTime(section.seconds)}</strong>
+                <div className="section-plan-row">
+                  <input aria-label={`Section ${index + 1} name`} maxLength={100}
+                    value={draft[index].name} onChange={(event) => updateDraft(index, { name: event.target.value })} />
+                  <input aria-label={`Section ${index + 1} time (m:ss)`} placeholder="m:ss" maxLength={6}
+                    value={draft[index].time} onChange={(event) => updateDraft(index, { time: event.target.value })} />
+                </div>
                 {section.purpose && <p>{section.purpose}</p>}
               </li>
             ))}
           </ol>
-          <button type="button" onClick={() => { onApply(preview.sections); setPreview(null); setOpen(false); }}>
+          {!validPlan && <p role="status">Total {formatTime(proposedTotal)} / {formatTime(target)}</p>}
+          <button type="button" disabled={!validPlan} onClick={() => {
+            onApply(preview.sections.map((section, index) => ({ ...section, ...parsedDraft[index] })));
+            setPreview(null);
+            setOpen(false);
+          }}>
             {preview.replacesExisting ? "Replace sections" : "Apply section plan"}
           </button>
           <button type="button" onClick={() => setPreview(null)}>Dismiss</button>

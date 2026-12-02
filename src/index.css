@@ -5870,7 +5870,7 @@ h3 {
 }
 .timer-screen .rehearsal-actions {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   width: 100%;
   min-width: 0;
@@ -5898,4 +5898,16 @@ h3 {
 @media (max-width: 350px) {
   .timer-screen .rehearsal-actions .button { font-size: 11px; gap: 3px; }
   .timer-screen .rehearsal-actions .icon { width: 14px; height: 14px; }
+}
+
+.timer-header .rehearsal-setup {
+  min-height: 44px;
+  padding: 0 8px;
+  gap: 4px;
+  color: #294a66;
+}
+
+.rehearsal-setup .icon {
+  width: 18px;
+  height: 18px;
 }

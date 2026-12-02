@@ -6,25 +6,62 @@ import { getVercelOidcTokenSync } from "@vercel/oidc";
  * @typedef {{ setHeader(name: string, value: string): void, status(code: number): CoachResponse, json(value: unknown): void }} CoachResponse
  */
 
+/** @type {Map<string, { count: number; until: number }>} */
+const publicRequests = new Map();
+
+/** @param {string} key @param {number} limit */
+function withinPreviewLimit(key, limit) {
+  const now = Date.now();
+  const previous = publicRequests.get(key);
+  if (previous && previous.until > now) {
+    if (previous.count >= limit) return false;
+    previous.count++;
+    return true;
+  }
+  if (publicRequests.size >= 512) {
+    for (const [name, entry] of publicRequests) {
+      if (entry.until <= now) publicRequests.delete(name);
+    }
+    if (publicRequests.size >= 512) return false;
+  }
+  publicRequests.set(key, { count: 1, until: now + 60_000 });
+  return true;
+}
+
 /**
  * @param {CoachRequest} req
  * @param {CoachResponse} res
  * @param {boolean} enabled
+ * @param {"text" | "audio"} category
  */
-export function checkPilot(req, res, enabled) {
+export function checkPilot(req, res, enabled, category = "text") {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
     res.status(405).json({ error: "POST only." });
     return false;
   }
-
-  const expected = process.env.AI_DEMO_ACCESS_CODE ?? "";
-  if (!enabled || expected.length < 24) {
-    res.status(503).json({ error: "Remote AI is unavailable in this deployment." });
+  if (!enabled) {
+    res.status(503).json({ error: "AI is unavailable in this deployment." });
     return false;
   }
 
+  if (process.env.AI_PUBLIC_DEMO_ENABLED === "true") {
+    const ip = req.headers?.["x-vercel-forwarded-for"];
+    const address = typeof ip === "string" ? ip.slice(0, 100) : "local";
+    const limit = category === "audio" ? 45 : 18;
+    if (withinPreviewLimit(category + ":" + address, limit) &&
+        withinPreviewLimit(category, limit * 8)) return true;
+    res.setHeader("Retry-After", "60");
+    res.status(429).json({ error: "AI is busy. Try again in a minute." });
+    return false;
+  }
+
+  const expected = process.env.AI_DEMO_ACCESS_CODE ?? "";
+  if (expected.length < 24) {
+    res.status(503).json({ error: "AI is unavailable in this deployment." });
+    return false;
+  }
   const actual = req.headers?.["x-ai-demo-code"];
   /** @param {string} value */
   const hash = (value) => createHash("sha256").update(value).digest();
@@ -45,7 +82,7 @@ export function readBody(body) {
   }
 }
 
-function gatewayToken() {
+export function gatewayToken() {
   if (process.env.AI_GATEWAY_API_KEY) return process.env.AI_GATEWAY_API_KEY;
   try {
     return getVercelOidcTokenSync();

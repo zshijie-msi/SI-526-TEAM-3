@@ -66,7 +66,7 @@ export function buildSpeechFeedback(sections: RehearsalSpeechSection[], language
     } else if (language.startsWith("en") && seconds >= 10 && units / seconds >= 3.5) {
       patterns.push({
         sectionName, priority: 1,
-        suggestion: `About ${Math.round(units * 60 / seconds)} words per minute in the captured speech. Try a short pause after your main point before moving on.`,
+        suggestion: "Try a short pause after your main point before moving on.",
       });
     }
 
@@ -112,4 +112,19 @@ export function buildSpeechFeedback(sections: RehearsalSpeechSection[], language
         : "Try leading with the main point in one sentence, then give one concrete example.",
     } : null,
   };
+}
+
+export function timingPracticePrompt(sections: RehearsalSpeechSection[]): ContentFeedback["suggestions"][number] | null {
+  const practiced = sections.filter((section) => section.actualSeconds >= 1 && section.targetSeconds > 0);
+  const section = practiced.sort((a, b) =>
+    Math.abs(b.actualSeconds - b.targetSeconds) - Math.abs(a.actualSeconds - a.targetSeconds))[0];
+  if (!section) return null;
+
+  const difference = section.actualSeconds - section.targetSeconds;
+  const suggestion = difference > 5
+    ? "Try cutting one detail and keep the main point."
+    : difference < -5
+      ? "Try adding one example to explain your main point."
+      : "Practice ending this section with a clear transition.";
+  return { sectionName: section.name, suggestion };
 }

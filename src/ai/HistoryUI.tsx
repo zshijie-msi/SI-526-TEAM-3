@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { FeedbackResults } from "./CoachUI";
 import type { RehearsalRun } from "./history";
-import { isChineseLanguage } from "./metrics";
 import { historyStats, type SectionHint } from "./historyInsights";
 import "./history.css";
 
@@ -92,9 +91,6 @@ export function HistoryPanel({
                           <span>{section.name}{section.speaker ? " · " + section.speaker : ""}</span>
                           <span>{time(section.actual)} / {time(section.target)}</span>
                         </div>
-                        {section.rate != null && (
-                          <small>{section.rate} {isChineseLanguage(run.language) ? "units/min" : "words/min"} (estimated)</small>
-                        )}
                         {run.transcriptSaved && section.transcript && (
                           <details>
                             <summary>Transcript</summary>

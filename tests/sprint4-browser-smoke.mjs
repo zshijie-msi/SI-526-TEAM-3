@@ -21,6 +21,8 @@ try{
   const context=await browser.newContext({viewport:{width:390,height:844},permissions:["microphone"]});
   await context.addInitScript(()=>{
     let recognitionCount = 0;
+    window.originalAudioContext = window.AudioContext;
+    window.AudioContext = undefined;
     class MockSpeechRecognition {
       constructor(){
         this.lang = "en-US";
@@ -30,6 +32,11 @@ try{
       }
       start(){
         window.startedRehearsalSections = (window.startedRehearsalSections ?? 0) + 1;
+        if (window.denyMicrophone) {
+          this.denied = true;
+          setTimeout(() => this.onerror?.({ error: "not-allowed" }), 30);
+          return;
+        }
         this.onaudiostart?.();
         if (document.querySelector(".present-screen h1")?.textContent === "Main idea") {
           setTimeout(() => this.onresult?.({ resultIndex: 0, results: [{ isFinal: false,
@@ -39,7 +46,7 @@ try{
       }
       stop(){
         setTimeout(() => {
-          this.onresult?.({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: this.transcript } }] });
+          if (!this.denied) this.onresult?.({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: this.transcript } }] });
           this.onend?.();
         }, 180);
       }
@@ -50,28 +57,27 @@ try{
   const page=await context.newPage();
   page.setDefaultTimeout(8000);
   console.log("E2E: Vite ready, Chromium launched");
-  const previewCode = "test-private-preview-access-code";
   const speechScript = "Our group meetings should be shorter. Start each meeting with one decision to make.";
   const errors=[];
   const modelCalls=[];
   page.on("pageerror",err=>errors.push(err.message));
   page.on("request",req=>{if(req.url().includes("/api/"))modelCalls.push(req.url())});
   await page.route("**/api/section-plan", async (route) => {
-    assert.equal(route.request().headers()["x-ai-demo-code"], previewCode);
+    assert.equal(route.request().headers()["x-ai-demo-code"], undefined);
     const input = route.request().postDataJSON();
-    assert.equal(input.targetSeconds, 180);
+    assert.equal(input.targetSeconds, 300);
     assert.ok(input.script === "" || input.script === speechScript);
     await route.fulfill({ json: {
       sections: [
         { name: "Intro", seconds: 60, purpose: "", existingIndex: input.script ? null : 0 },
-        { name: "Main idea", seconds: 120, purpose: "Explain the main idea.", existingIndex: null },
+        { name: "Main idea", seconds: 240, purpose: "Explain the main idea.", existingIndex: null },
       ],
       replacesExisting: Boolean(input.script),
     } });
   });
   let feedbackRequests = 0;
   await page.route("**/api/ai-feedback", async (route) => {
-    assert.equal(route.request().headers()["x-ai-demo-code"], previewCode);
+    assert.equal(route.request().headers()["x-ai-demo-code"], undefined);
     const input = route.request().postDataJSON();
     assert.equal(input.mode, "content");
     assert.equal(input.script, speechScript, "The planner's script should reach the rehearsal feedback request");
@@ -94,20 +100,16 @@ try{
   console.log("E2E: individual library");
   await page.getByRole("button",{name:/Start new presentation/i}).click();
   await page.getByRole("textbox", { name: "Presentation title" }).fill("Sprint 4 AI Smoke Test");
-  await page.getByLabel(/overall.*minutes/i).fill("3");
+  await page.getByLabel(/overall.*minutes/i).fill("5");
   await page.getByText("Suggest sections with AI", { exact: true }).click();
-  const access = page.getByLabel("Private preview access code", { exact: true });
   const generate = page.getByRole("button", { name: "Generate section plan" });
   assert.equal(await page.getByRole("link", { name: "Open Vercel settings" }).count(), 0);
-  assert.equal(await access.getAttribute("placeholder"), null);
-  await access.fill("AI_DEMO_ACCESS_CODE");
-  assert.equal(await generate.isEnabled(), false);
-  await page.getByText("Enter the code value.", { exact: true }).waitFor();
-  await access.fill(previewCode);
+  assert.equal(await page.getByLabel("Private preview access code", { exact: true }).count(), 0);
+  assert.equal(await generate.isEnabled(), true);
   const estimate = page.getByText("The plan is an estimate without a script.", { exact: true });
   await estimate.waitFor();
   await generate.click();
-  const plan = page.getByRole("heading", { name: "Suggested plan · 3:00" });
+  const plan = page.getByRole("heading", { name: "Suggested plan · 5:00" });
   await plan.waitFor();
   const scriptField = page.getByRole("textbox", { name: "Speech script (optional)" });
   await scriptField.fill(speechScript);
@@ -115,7 +117,14 @@ try{
   await estimate.waitFor({ state: "hidden" });
   await generate.click();
   await plan.waitFor();
-  await page.getByRole("button", { name: "Replace sections" }).click();
+  const apply = page.getByRole("button", { name: "Replace sections" });
+  await page.getByLabel("Section 2 name").fill("Main idea revised");
+  await page.getByLabel("Section 2 time (m:ss)", { exact: true }).fill("3:59");
+  assert.equal(await apply.isEnabled(), false);
+  await page.getByLabel("Section 2 time (m:ss)", { exact: true }).fill("4:00");
+  assert.equal(await apply.isEnabled(), true);
+  await page.getByLabel("Section 2 name").fill("Main idea");
+  await apply.click();
   const storedScript = await page.waitForFunction(() =>
     JSON.parse(localStorage.getItem("tick-tock-autosave") ?? "{}")["guest|individual"]?.speechScript);
   assert.equal(await storedScript.jsonValue(), speechScript);
@@ -124,15 +133,28 @@ try{
   assert.ok((await page.locator(".history-panel").innerText()).includes("No saved rehearsals"));
 
   assert.equal(await page.getByText("Speaking outline", { exact: true }).count(), 0);
+  await page.getByRole("button", { name: "Rehearse", exact: true }).click();
+  await page.getByRole("button", { name: "Back to setup" }).click();
+  assert.equal(await page.getByRole("textbox", { name: "Presentation title" }).inputValue(), "Sprint 4 AI Smoke Test");
+  await page.getByRole("button", { name: "Review presentation" }).click();
   const run=async(i)=>{
     console.log("E2E: rehearsal "+i+" starting");
     await page.getByRole("button",{name:/Rehearse/i}).first().click();
     if (i === 1) {
-      await page.getByRole("button",{name:/Speech Coach/i}).first().click();
-      await page.getByRole("button",{name:/Enable microphone/i}).click();
+      await page.getByRole("button", { name: "Microphone", exact: true }).click();
+      assert.equal(await page.getByRole("heading", { name: "Intro", exact: true }).isVisible(), true);
+      assert.doesNotMatch(await page.locator("main").innerText(), /Presentation remaining|words recognized|WPM|Speech Coach/);
       await page.getByText("Waiting for speech…", { exact: true }).waitFor();
     }
-    if (i === 2) await page.waitForTimeout(200);
+    if (i === 2) {
+      await page.evaluate(() => { window.denyMicrophone = true; });
+      await page.getByRole("button", { name: "Microphone", exact: true }).click();
+      await page.getByText("Allow microphone access in your browser.", { exact: true }).waitFor();
+      await page.evaluate(() => { window.denyMicrophone = false; });
+      await page.waitForTimeout(1100);
+      await page.getByRole("button", { name: "Pause", exact: true }).click();
+      await page.getByRole("button", { name: "Resume", exact: true }).click();
+    }
     await page.getByRole("button",{name:"Next section",exact:true}).click();
     if (i === 1) await page.waitForFunction(() => window.startedRehearsalSections === 2);
     await page.getByRole("button",{name:"Finish",exact:true}).click();
@@ -140,7 +162,6 @@ try{
     const copy = await page.locator("body").innerText();
     assert.doesNotMatch(copy, /Sends section timing|This is a local-only record|Your saved runs are used|Save setup only stores|Save setup keeps/);
     if (i === 1) {
-      await page.getByRole("heading", { name: "Speaking pace" }).waitFor();
       const fillerFeedback = page.getByText("This filler appeared 2 times.", { exact: false });
       await fillerFeedback.waitFor();
       assert.equal(feedbackRequests, 0, "Local feedback should not require a model request");
@@ -177,7 +198,8 @@ try{
       await savedSession.click();
       await page.locator(".history-saved-feedback").getByText("Name the decision each meeting should end with.").waitFor();
     } else {
-      assert.equal(records[0].feedback, undefined, "A new run must not inherit the previous feedback");
+      assert.match(records[0].feedback.suggestions[0].suggestion, /Try adding one example/);
+      assert.ok(!records[0].feedback.suggestions.some(({ suggestion }) => suggestion.includes("end with")));
     }
     await page.getByRole("button",{name:/Adjust setup/i}).click();
     await page.getByRole("button",{name:/Review presentation/i}).click();
@@ -189,7 +211,7 @@ try{
   await page.route("**/api/live-coach", async (route) => {
     const input = route.request().postDataJSON();
     liveInputs.push(input);
-    assert.equal(route.request().headers()["x-ai-demo-code"], previewCode);
+    assert.equal(route.request().headers()["x-ai-demo-code"], undefined);
     assert.equal(input.script, speechScript);
     await route.fulfill({ json: {
       cue: input.section === "Intro" ? "Lead with the decision" : "Give one example",
@@ -225,6 +247,13 @@ try{
   assert.equal(await toggle.getAttribute("aria-pressed"), "false");
   const extra=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
   assert.ok(extra<=1,"Horizontal overflow: "+extra);
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  const paused = await timer.innerText();
+  await page.waitForTimeout(1100);
+  assert.equal(await timer.innerText(), paused);
+  await page.getByRole("button", { name: "Resume", exact: true }).click();
+  await page.getByRole("button", { name: "Finish presentation", exact: true }).click();
+  await page.getByRole("heading", { name: "Presentation complete", exact: true }).waitFor();
   assert.deepEqual(errors,[],"React/browser page errors");
   assert.deepEqual(modelCalls.map(url => new URL(url).pathname),
     ["/api/section-plan", "/api/section-plan", "/api/ai-feedback", "/api/ai-feedback",

@@ -1,11 +1,11 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import tickTockIcon from "./assets/tick-tock-icon.png";
 import tickTockWordmark from "./assets/tick-tock-wordmark.png";
-import { CoachDock, CoachReport } from "./ai/CoachUI";
-import { countSpeechUnits, livePaceCue, presentPaceCue, summarizeSpeech } from "./ai/metrics";
+import { MicrophoneControl, CoachReport } from "./ai/CoachUI";
+import { countSpeechUnits, presentPaceCue, summarizeSpeech } from "./ai/metrics";
 import { useSpeechCoach } from "./ai/useSpeechCoach";
-import { buildSpeechFeedback } from "./ai/speechFeedback";
-import { createRehearsalRun, historyForPresentation, historyOwner, readHistory, upsertHistory, writeHistory, type RehearsalFeedback } from "./ai/history";
+import { buildSpeechFeedback, timingPracticePrompt } from "./ai/speechFeedback";
+import { createRehearsalRun, historyForPresentation, historyOwner, readHistory, upsertHistory, writeHistory, type ContentFeedback, type RehearsalFeedback } from "./ai/history";
 import { buildHistoryHints, liveRehearsalContext } from "./ai/historyInsights";
 import { HistoryPanel, SaveRehearsalPanel } from "./ai/HistoryUI";
 import { LiveCueToggle } from "./ai/LiveUI";
@@ -78,6 +78,7 @@ type IconName =
   | "check"
   | "chevron-down"
   | "chevron-right"
+  | "chevron-left"
   | "clock"
   | "edit"
   | "grip"
@@ -318,6 +319,7 @@ function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
     "arrow-left": <><path d="m15 18-6-6 6-6" /><path d="M9 12h10" /></>,
     check: <path d="m5 12 4 4L19 6" />,
     "chevron-down": <path d="m6 9 6 6 6-6" />,
+    "chevron-left": <path d="m15 6-6 6 6 6" />,
     "chevron-right": <path d="m9 18 6-6-6-6" />,
     clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
     edit: <><path d="M12 20h9" /><path d="m16.5 3.5 4 4L9 19l-5 1 1-5Z" /></>,
@@ -483,8 +485,6 @@ export default function App() {
   const [draggingId, setDraggingId] = useState<number | null>(null);
   const [dragAnnouncement, setDragAnnouncement] = useState("");
   const [showLiveBreakdown, setShowLiveBreakdown] = useState(false);
-  const [confirmingRehearsalSetup, setConfirmingRehearsalSetup] = useState(false);
-  const [resumeRehearsalAfterConfirm, setResumeRehearsalAfterConfirm] = useState(false);
   const [account, setAccount] = useState<Account | null>(() => {
     try {
       const saved = storageGet("tick-tock-account");
@@ -497,7 +497,6 @@ export default function App() {
   const [activeSavedId, setActiveSavedId] = useState<string | null>(null);
   const [aiHistoryId, setAiHistoryId] = useState<string>(() => makeId());
   const [speechScript, setSpeechScript] = useState("");
-  const [aiAccessCode, setAiAccessCode] = useState("");
   const [historyRuns, setHistoryRuns] = useState(() => readHistory(window.localStorage));
   const [saveHistoryTranscript, setSaveHistoryTranscript] = useState(false);
   const [rehearsalFeedback, setRehearsalFeedback] = useState<RehearsalFeedback>();
@@ -533,6 +532,7 @@ export default function App() {
     active: isRunning && (screen === "rehearse" || (screen === "present" && !presentExitDestination)),
     sectionId: sections[activeIndex]?.id ?? -1,
     totalElapsed,
+    script: speechScript,
   });
   const speechTimedSections = useMemo(() => sections.map((section, index) => ({
     ...section,
@@ -547,12 +547,6 @@ export default function App() {
   const currentSpeechWords = speechCoach.segments
     .filter((segment) => segment.sectionId === sections[activeIndex]?.id)
     .reduce((sum, segment) => sum + countSpeechUnits(segment.text, segment.language ?? speechCoach.language), 0);
-  const coachCue = livePaceCue({
-    target: sections[activeIndex]?.target ?? 0,
-    sectionElapsed,
-    sectionWords: currentSpeechWords,
-    language: speechCoach.language,
-  });
   const effectiveHistoryId = activeSavedId ?? aiHistoryId;
   const historyOwnerKey = historyOwner(account?.email);
   const presentationHistory = useMemo(
@@ -573,8 +567,7 @@ export default function App() {
     interim: speechCoach.interim, language: speechCoach.language,
     sectionId: activeSection?.id ?? -1, sectionName: activeSection?.name ?? "",
     sectionElapsed, target: activeSection?.target ?? 0,
-    script: speechScript, rehearsalContext, accessCode: aiAccessCode,
-    onAccessDenied: () => speechCoach.setEnabled(false),
+    script: speechScript, rehearsalContext,
   });
 
   const currentSignature = setupSignature({
@@ -845,7 +838,6 @@ export default function App() {
     setActualTimes([]);
     setRehearsalIncomplete(false);
     setRehearsalEndIndex(0);
-    setConfirmingRehearsalSetup(false);
     setIsRunning(true);
     setScreen("rehearse");
   };
@@ -941,9 +933,9 @@ export default function App() {
 
   const resetToSetup = () => {
     if (screen === "present") { setPresentExitDestination("setup"); return; }
+    if (screen === "rehearse") speechCoach.reset();
     clock.current.since = null;
     setIsRunning(false);
-    setConfirmingRehearsalSetup(false);
     setScreen("setup");
     setEditingId(null);
     window.scrollTo(0, 0);
@@ -954,7 +946,6 @@ export default function App() {
     clock.current.since = null;
     setIsRunning(false);
     setAutosaveOn(false);
-    setConfirmingRehearsalSetup(false);
     setSaveConfirmation("");
   };
 
@@ -1001,11 +992,7 @@ export default function App() {
     saveFeedbackTimeout.current = window.setTimeout(() => setSaveConfirmation(""), 5000);
   };
 
-  const saveRehearsalHistory = (speechSuggestions: ReturnType<typeof buildSpeechFeedback>["suggestions"]) => {
-    if (speechCoach.provider === "qwen" && speechCoach.relayIsMock && speechCoach.segments.length > 0) {
-      setHistorySaveError("Simulated rehearsals can’t be saved.");
-      return;
-    }
+  const saveRehearsalHistory = (speechSuggestions: ContentFeedback["suggestions"]) => {
     // Incomplete rehearsals must not turn unvisited sections into false
     // "finished early" findings.
     const timedSections = speechTimedSections.filter((_, index) =>
@@ -1399,32 +1386,6 @@ export default function App() {
     <div aria-live="polite" className="save-confirmation" role="status">
       <Icon name="check" size={17} />{saveConfirmation}
     </div>
-  );
-
-  const coachDock = (
-    <CoachDock
-      available={speechCoach.available}
-      enabled={speechCoach.enabled}
-      listening={speechCoach.listening}
-      error={speechCoach.error}
-      interim={speechCoach.interim}
-      transcript={speechCoach.transcript}
-      words={speechMetrics.words}
-      wpm={speechMetrics.wpm}
-      cue={coachCue}
-      language={speechCoach.language}
-      languageLocked={speechCoach.segments.length > 0}
-      onLanguageChange={speechCoach.setLanguage}
-      provider={speechCoach.provider}
-      onProviderChange={speechCoach.setProvider}
-      relayConfigured={speechCoach.relayConfigured}
-      relayIsMock={speechCoach.relayIsMock}
-      relayCode={speechCoach.relayCode}
-      onRelayCodeChange={speechCoach.setRelayCode}
-      unitLabel={speechMetrics.unitLabel}
-      rateLabel={speechMetrics.rateLabel}
-      onToggle={speechCoach.setEnabled}
-    />
   );
 
   const savePanel = (
@@ -1871,11 +1832,11 @@ export default function App() {
               <SectionPlan key={JSON.stringify([presentationTarget, title, sections])}
                 target={presentationTarget} title={title} sections={sections}
                 script={speechScript} onScriptChange={setSpeechScript}
-                code={aiAccessCode} onCodeChange={setAiAccessCode} formatTime={formatTime}
+                formatTime={formatTime}
                 onApply={(plan) => {
                   setSections(plan.map((item) => {
                     const existing = item.existingIndex === null ? undefined : sections[item.existingIndex];
-                    return existing ?? { id: nextId.current++, name: item.name, target: item.seconds };
+                    return { ...existing, id: existing?.id ?? nextId.current++, name: item.name, target: item.seconds };
                   }));
                   setFormError("");
                 }} />
@@ -2216,13 +2177,10 @@ export default function App() {
           {liveFeedback.configured && (
             <LiveCueToggle
               enabled={liveFeedback.enabled}
-              accessCode={aiAccessCode}
-              onAccessCodeChange={setAiAccessCode}
               onToggle={(enabled) => {
                 liveFeedback.setEnabled(enabled);
                 speechCoach.setEnabled(enabled && speechCoach.available);
               }}
-              needsCode={liveFeedback.needsCode}
             />
           )}
           <div className="present-cue" role="status" aria-atomic="true">
@@ -2278,7 +2236,6 @@ export default function App() {
 
           {speechCoach.segments.length > 0 && (
             <CoachReport metrics={speechMetrics} transcript={speechCoach.transcript}
-              accessCode={aiAccessCode} onAccessCodeChange={setAiAccessCode}
               feedback={rehearsalFeedback} onFeedback={setRehearsalFeedback} />
           )}
           <button
@@ -2324,16 +2281,17 @@ export default function App() {
     return (
       <main className={`timer-screen mode--${presentationMode} timer-color--muted ${isOver ? "timer-screen--over" : ""}`}>
         <header className="timer-header">
-          <Brand onClick={goHome} />
+          <Button ariaLabel="Back to setup" className="rehearsal-setup" icon="chevron-left"
+            onClick={resetToSetup} variant="ghost">
+            Setup
+          </Button>
           <Button className="home-button" icon="home" onClick={goHome} variant="ghost">
             Home
           </Button>
         </header>
-        {coachDock}
         <section className="timer-content">
           <div className="timer-position">
             <span>{isLast ? "Last section" : `Section ${activeIndex + 1} of ${sections.length}`}</span>
-            <span>Presentation remaining: {totalElapsed > totalTarget ? `+${formatTime(totalElapsed - totalTarget)} over` : formatTime(totalTarget - totalElapsed)}</span>
           </div>
           <div className="total-progress"><span style={{ width: `${Math.min(100, (totalElapsed / totalTarget) * 100)}%` }} /></div>
           <div className="current-section rehearsal-section-transition" key={`section-heading-${current.id}`}>
@@ -2346,14 +2304,11 @@ export default function App() {
             style={{ "--progress": `${progress * 3.6}deg` } as React.CSSProperties}
           >
             <div className="timer-dial__inner">
-              <span>{isOver ? "Section over by" : "Section remaining"}</span>
+              <span>{isOver ? "Overtime" : "Section remaining"}</span>
               <strong>{isOver ? "+" : ""}{formatTime(Math.abs(remaining))}</strong>
               {!isRunning && <small>Paused</small>}
             </div>
           </div>
-          {isOver && (
-            <div className="pace-warning"><Icon name="warning" /> +{formatTime(Math.abs(remaining))} over target</div>
-          )}
           {presentationMode === "group" && !isLast && (
             <div className="next-speaker">
               <span>Up next</span>
@@ -2361,22 +2316,11 @@ export default function App() {
               <small>{sections[activeIndex + 1].name}</small>
             </div>
           )}
+          <MicrophoneControl available={speechCoach.available} enabled={speechCoach.enabled}
+            error={speechCoach.error} transcript={speechCoach.transcript} interim={speechCoach.interim}
+            onToggle={speechCoach.setEnabled} />
           <div className="timer-controls">
             <div className="rehearsal-actions">
-              <Button
-                ariaLabel="Go back to setup"
-                className="pause-button"
-                icon="edit"
-                onClick={() => {
-                  setResumeRehearsalAfterConfirm(isRunning);
-                  if (isRunning) freezeClock();
-                  setIsRunning(false);
-                  setConfirmingRehearsalSetup(true);
-                }}
-                variant="secondary"
-              >
-                Setup
-              </Button>
               <Button
                 ariaLabel="Restart current section"
                 className="pause-button"
@@ -2404,36 +2348,6 @@ export default function App() {
             <button className="end-link" onClick={() => finishRehearsal()} type="button">End rehearsal</button>
           )}
         </section>
-        {confirmingRehearsalSetup && (
-          <div className="rehearsal-confirm" role="presentation">
-            <div
-              aria-describedby="rehearsal-confirm-description"
-              aria-labelledby="rehearsal-confirm-title"
-              aria-modal="true"
-              className="rehearsal-confirm__dialog"
-              role="dialog"
-            >
-              <h2 id="rehearsal-confirm-title">Return to setup?</h2>
-              <p id="rehearsal-confirm-description">This run won’t be saved.</p>
-              <div>
-                <Button
-                  className="button--full"
-                  onClick={() => {
-                    setConfirmingRehearsalSetup(false);
-                    if (resumeRehearsalAfterConfirm) clock.current.since = performance.now();
-                    setIsRunning(resumeRehearsalAfterConfirm);
-                  }}
-                  variant="secondary"
-                >
-                  Keep rehearsing
-                </Button>
-                <Button className="button--full" onClick={resetToSetup} variant="danger">
-                  Return to setup
-                </Button>
-              </div>
-            </div>
-          </div>
-        )}
       </main>
     );
   }
@@ -2448,8 +2362,10 @@ export default function App() {
         .filter((segment) => segment.sectionId === id).map((segment) => segment.text).join(" "),
     }));
   const speechFeedback = buildSpeechFeedback(rehearsalSpeechSections, speechMetrics.language);
-  const speechSuggestions = speechFeedback.suggestions.length || rehearsalFeedback || !speechFeedback.practicePrompt
-    ? speechFeedback.suggestions : [speechFeedback.practicePrompt];
+  const practicePrompt = speechFeedback.practicePrompt ??
+    timingPracticePrompt(rehearsalIncomplete ? rehearsalSpeechSections.slice(0, rehearsalEndIndex) : rehearsalSpeechSections);
+  const speechSuggestions = speechFeedback.suggestions.length || rehearsalFeedback || !practicePrompt
+    ? speechFeedback.suggestions : [practicePrompt];
   const totalDifference = actualTotal - totalTarget;
   // Only sections that were fully finished are compared against their targets.
   const finishedCount = rehearsalIncomplete ? rehearsalEndIndex : sections.length;
@@ -2511,7 +2427,6 @@ export default function App() {
 
         <CoachReport key={currentRehearsalId} metrics={speechMetrics} transcript={speechCoach.transcript}
           script={speechScript}
-          accessCode={aiAccessCode} onAccessCodeChange={setAiAccessCode}
           feedback={rehearsalFeedback} onFeedback={setRehearsalFeedback}
           rehearsal={{
             sections: rehearsalSpeechSections,

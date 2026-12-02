@@ -26,34 +26,6 @@
   cursor: default;
 }
 
-.present-ai-access {
-  display: grid;
-  gap: 8px;
-  margin-top: 12px;
-}
-
-.present-ai-access label {
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.present-ai-access input {
-  min-width: 0;
-  min-height: 44px;
-  padding: 8px 12px;
-  border: 1px solid #aec1cc;
-  border-radius: 8px;
-  background: #fff;
-  color: #102a43;
-  font: inherit;
-}
-
-.present-ai-access p {
-  margin: 0;
-  color: #9b452e;
-  font-size: 14px;
-}
-
 .present-cue {
   min-height: 1.4em;
   max-width: 100%;
