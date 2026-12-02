@@ -87,6 +87,17 @@ test("the five-minute flow validates the time budget and never calls a model wit
     title: "Campus shuttle", script, sections: [{ name: "Intro", seconds: 120 }],
     retainExisting: false, secondsToAllocate: 120,
   });
+
+  plan = [
+    { name: "Introduction", purpose: "Set the stage", seconds: 60 },
+    { name: "Main point", purpose: "Explain the idea", seconds: 120 },
+    { name: "Close", purpose: "Summarize your takeaway", seconds: 60 },
+  ];
+  const distinct = await post(sectionPlan, input);
+  assert.equal(distinct.status, 200);
+  assert.deepEqual(distinct.body.sections.map(({ name }) => name), ["Intro", "Main point", "Close"]);
+  assert.equal(distinct.body.sections[0].seconds, 60);
+  assert.equal(distinct.body.sections.reduce((sum, item) => sum + item.seconds, 0), 300);
 });
 
 test("rehearsal feedback resolves citations itself and keeps usable items", async (t) => {

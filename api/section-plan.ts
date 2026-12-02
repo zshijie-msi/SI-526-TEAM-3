@@ -10,7 +10,7 @@ function isValidTime(value: unknown, min: number, max: number): value is number 
   return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
 }
 
-function fitScriptPlan(sections: PlannedSection[], seconds: number): PlannedSection[] {
+function fitPlanToTarget(sections: PlannedSection[], seconds: number): PlannedSection[] {
   const total = sections.reduce((sum, section) => sum + section.seconds, 0);
   if (total === seconds) return sections;
 
@@ -22,6 +22,11 @@ function fitScriptPlan(sections: PlannedSection[], seconds: number): PlannedSect
     .sort((a, b) => b.fraction - a.fraction);
   for (const { index } of order.slice(0, extra)) times[index]++;
   return sections.map((section, index) => ({ ...section, seconds: times[index] }));
+}
+
+function sectionKey(name: string) {
+  const key = name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  return key === "introduction" ? "intro" : key;
 }
 
 export default async function handler(req: CoachRequest, res: CoachResponse) {
@@ -100,10 +105,21 @@ export default async function handler(req: CoachRequest, res: CoachResponse) {
         seconds: section.seconds, existingIndex: null,
       });
     }
-    const plan = script ? fitScriptPlan(proposed, remaining) : proposed;
-    if (plan.reduce((sum, section) => sum + section.seconds, 0) !== remaining) {
+    const proposedTotal = proposed.reduce((sum, section) => sum + section.seconds, 0);
+    if (!script && proposedTotal !== remaining) {
       return res.status(502).json({ error: "The suggested times did not add up. Try again." });
     }
+    const names = new Set(hasExisting ? sections.map(({ name }) => sectionKey(name)) : []);
+    const unique = proposed.filter(({ name }) => {
+      const key = sectionKey(name);
+      if (names.has(key)) return false;
+      names.add(key);
+      return true;
+    });
+    if (remaining > 0 && unique.length === 0) {
+      return res.status(502).json({ error: "Couldn't suggest a new section. Try again." });
+    }
+    const plan = fitPlanToTarget(unique, remaining);
     const existing = hasExisting ? sections.map((section, existingIndex) => ({
       ...section, purpose: "", existingIndex,
     })) : [];

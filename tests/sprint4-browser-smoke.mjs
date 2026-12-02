@@ -137,6 +137,43 @@ try{
   await page.getByRole("button", { name: "Back to setup" }).click();
   assert.equal(await page.getByRole("textbox", { name: "Presentation title" }).inputValue(), "Sprint 4 AI Smoke Test");
   await page.getByRole("button", { name: "Review presentation" }).click();
+  await page.route("**/api/transcribe", async (route) => {
+    const input = route.request().postDataJSON();
+    assert.equal(Buffer.from(input.audio, "base64").toString("ascii", 0, 4), "RIFF");
+    assert.equal(route.request().headers()["x-ai-demo-code"], undefined);
+    await route.fulfill({ json: { text: "Cloud transcript test" } });
+  });
+  await page.evaluate(() => {
+    window.AudioContext = window.originalAudioContext;
+    const originalGetUserMedia = navigator.mediaDevices.getUserMedia;
+    navigator.mediaDevices.getUserMedia = async () => {
+      const audio = new AudioContext();
+      const oscillator = audio.createOscillator();
+      const destination = audio.createMediaStreamDestination();
+      oscillator.connect(destination);
+      oscillator.start();
+      const track = destination.stream.getAudioTracks()[0];
+      const stop = track.stop.bind(track);
+      track.stop = () => { stop(); void audio.close(); window.cloudMicStopped = true; };
+      await audio.resume();
+      return destination.stream;
+    };
+    window.resetCloudAudio = () => {
+      window.AudioContext = undefined;
+      navigator.mediaDevices.getUserMedia = originalGetUserMedia;
+    };
+  });
+  await page.getByRole("button", { name: "Rehearse", exact: true }).click();
+  await page.getByRole("button", { name: "Microphone", exact: true }).click();
+  await page.getByText("Cloud transcript test", { exact: true }).waitFor({ timeout: 15000 });
+  const titleBox = await page.getByRole("heading", { name: "Intro", exact: true }).boundingBox();
+  const micBox = await page.getByRole("button", { name: "Microphone", exact: true }).boundingBox();
+  assert.ok(micBox.y >= titleBox.y + titleBox.height, "The microphone must not cover the section heading");
+  await page.getByRole("button", { name: "Back to setup" }).click();
+  await page.waitForFunction(() => window.cloudMicStopped);
+  await page.evaluate(() => window.resetCloudAudio());
+  await page.getByRole("button", { name: "Review presentation" }).click();
+
   const run=async(i)=>{
     console.log("E2E: rehearsal "+i+" starting");
     await page.getByRole("button",{name:/Rehearse/i}).first().click();
@@ -256,7 +293,7 @@ try{
   await page.getByRole("heading", { name: "Presentation complete", exact: true }).waitFor();
   assert.deepEqual(errors,[],"React/browser page errors");
   assert.deepEqual(modelCalls.map(url => new URL(url).pathname),
-    ["/api/section-plan", "/api/section-plan", "/api/ai-feedback", "/api/ai-feedback",
+    ["/api/section-plan", "/api/section-plan", "/api/transcribe", "/api/ai-feedback", "/api/ai-feedback",
       "/api/live-coach", "/api/live-coach"]);
   console.log("SPRINT4 BROWSER SMOKE PASSED: script planning, saved rehearsals, and opt-in Present cues");
 
