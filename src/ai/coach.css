@@ -1,0 +1,122 @@
+/* Keep microphone controls in the timer layout so they never cover the section title. */
+.rehearsal-microphone {
+  width: 100%;
+  margin: 6px 0;
+  color: #294a66;
+}
+
+.rehearsal-microphone-toggle {
+  min-height: 44px;
+  padding: 6px 14px;
+  border: 1px solid #becbd5;
+  border-radius: 999px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.rehearsal-microphone-toggle[aria-pressed="true"] {
+  border-color: #417d79;
+  background: #e9f5f2;
+  color: #225956;
+}
+
+.rehearsal-microphone-toggle:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+.rehearsal-live-transcript {
+  max-height: 102px;
+  overflow: auto;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border: 1px solid #d6dee5;
+  border-radius: 10px;
+  background: #fff;
+  font-size: 13px;
+  text-align: left;
+}
+
+.rehearsal-live-transcript p,
+.rehearsal-microphone-error {
+  margin: 4px 0 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.rehearsal-microphone-error {
+  color: #843e2b;
+}
+
+.speech-coach-report {
+  margin: 20px 0; padding: 20px; border: 1px solid #d4e7e6;
+  border-radius: 16px; background: #f6fbfa; color: #172536;
+}
+.speech-coach-report h2 { font-size: 20px; margin: 4px 0 8px; }
+.speech-coach-report h3 { font-size: 15px; margin: 16px 0 7px; }
+.speech-coach-report p, .speech-coach-report li { font-size: 13px; line-height: 1.5; }
+.speech-coach-remote {
+  margin-top: 15px;
+  padding: 12px;
+  background: #fff;
+  border: 1px solid #e5d5b1;
+  border-radius: 11px;
+}
+.speech-coach-remote p { font-size: 12px; color: #576774; }
+.speech-coach-remote label { display: block; font-size: 12px; margin: 8px 0 5px; }
+.speech-coach-remote input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 9px;
+  border: 1px solid #becbce;
+  border-radius: 8px;
+  margin-bottom: 9px;
+}
+.speech-coach-remote button {
+  width: 100%;
+  padding: 9px;
+  background: #e8f0ed;
+  color: #28525a;
+  border: 1px solid #8db5b0;
+  border-radius: 9px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.speech-coach-remote button:disabled { opacity: .55; cursor: not-allowed; }
+.speech-coach-remote-results { margin-top: 12px; border-top: 1px solid #dce7e7; }
+.rehearsal-transcript { margin: 10px 0; }
+.rehearsal-transcript summary { cursor: pointer; font-size: 13px; font-weight: 650; }
+.rehearsal-transcript textarea, .section-plan-script {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 4px;
+  padding: 8px;
+  border: 1px solid #becbce;
+  border-radius: 8px;
+  font: inherit;
+  resize: vertical;
+}
+.content-feedback { margin: 0; padding: 0; list-style: none; }
+.content-feedback li { padding: 10px 0; overflow-wrap: anywhere; }
+.content-feedback li + li { border-top: 1px solid #dce7e7; }
+.content-feedback q { display: block; margin-top: 3px; color: #576774; }
+.content-feedback li p { margin: 4px 0 0; color: inherit; font-size: inherit; }
+
+.section-plan-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5rem;
+  gap: 8px;
+}
+
+.section-plan-row input {
+  min-width: 0;
+  margin-bottom: 0;
+  font: inherit;
+}
