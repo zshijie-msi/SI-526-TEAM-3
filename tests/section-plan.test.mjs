@@ -59,8 +59,13 @@ test("the five-minute flow validates the time budget and never calls a model wit
   assert.equal(providerRequests[0].secondsToAllocate, 240);
   assert.equal(result.body.sections.reduce((sum, item) => sum + item.seconds, 0), 300);
 
-  plan = [{ name: "Main point", purpose: "Explain the idea.", seconds: 299 }];
-  assert.equal((await post(sectionPlan, { ...input, sections: [] })).status, 502);
+  plan = [
+    { name: "Main point", purpose: "Explain the idea.", seconds: 228 },
+    { name: "Close", purpose: "Summarize your takeaway.", seconds: 60 },
+  ];
+  const normalized = await post(sectionPlan, { ...input, sections: [] });
+  assert.equal(normalized.status, 200);
+  assert.equal(normalized.body.sections.reduce((sum, item) => sum + item.seconds, 0), 300);
   assert.equal(providerRequests[1].secondsToAllocate, 300);
 
   const timingOnly = await post(rehearsalFeedback, {

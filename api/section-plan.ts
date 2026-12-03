@@ -88,7 +88,7 @@ export default async function handler(req: CoachRequest, res: CoachResponse) {
     if (!Array.isArray(result.sections) || result.sections.length > 5) {
       return res.status(502).json({ error: "The model returned an incomplete section plan. Try again." });
     }
-    if (script && (result.sections.length === 0 || result.sections.length > remaining)) {
+    if (remaining === 0 && result.sections.length > 0) {
       return res.status(502).json({ error: "The model returned an incomplete section plan. Try again." });
     }
 
@@ -97,17 +97,13 @@ export default async function handler(req: CoachRequest, res: CoachResponse) {
       const section = readBody(item);
       if (!section || typeof section.name !== "string" || !section.name.trim() ||
           typeof section.purpose !== "string" || !section.purpose.trim() ||
-          !isValidTime(section.seconds, 1, script ? 59_999 : remaining)) {
+          !isValidTime(section.seconds, 1, 59_999)) {
         return res.status(502).json({ error: "The model returned an invalid section. Try again." });
       }
       proposed.push({
         name: section.name.trim().slice(0, 100), purpose: section.purpose.trim().slice(0, 200),
         seconds: section.seconds, existingIndex: null,
       });
-    }
-    const proposedTotal = proposed.reduce((sum, section) => sum + section.seconds, 0);
-    if (!script && proposedTotal !== remaining) {
-      return res.status(502).json({ error: "The suggested times did not add up. Try again." });
     }
     const names = new Set(hasExisting ? sections.map(({ name }) => sectionKey(name)) : []);
     const unique = proposed.filter(({ name }) => {
@@ -118,6 +114,9 @@ export default async function handler(req: CoachRequest, res: CoachResponse) {
     });
     if (remaining > 0 && unique.length === 0) {
       return res.status(502).json({ error: "Couldn't suggest a new section. Try again." });
+    }
+    if (unique.length > remaining) {
+      return res.status(502).json({ error: "The model returned too many sections for the target time. Try again." });
     }
     const plan = fitPlanToTarget(unique, remaining);
     const existing = hasExisting ? sections.map((section, existingIndex) => ({

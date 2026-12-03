@@ -74,7 +74,7 @@ export function SectionPlan({
 
   return (
     <details className="speech-coach-remote" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>AI plan</summary>
+      <summary>Allocate time with AI</summary>
       <label htmlFor="section-plan-script">Script (optional)</label>
       <textarea id="section-plan-script" className="section-plan-script" rows={4}
         maxLength={12_000} value={script} disabled={loading}
@@ -84,12 +84,12 @@ export function SectionPlan({
           setError("");
         }} />
       <button type="button" onClick={() => { void generate(); }} disabled={loading}>
-        {loading ? "Generating…" : "Generate"}
+        {loading ? "Generating…" : "Generate section times"}
       </button>
       {error && <p role="alert">{error}</p>}
       {preview && (
-        <div className="speech-coach-remote-results" aria-label="AI section plan">
-          <h3>Plan · {formatTime(target)}</h3>
+        <div className="speech-coach-remote-results" aria-label="Suggested section times">
+          <h3>Section times · {formatTime(target)}</h3>
           <ol>
             {preview.sections.map((section, index) => (
               <li key={index}>

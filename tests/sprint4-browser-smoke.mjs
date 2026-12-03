@@ -105,15 +105,15 @@ try{
   assert.equal(await save.innerText(), "Save");
   assert.equal(await save.evaluate((button) => getComputedStyle(button).whiteSpace), "nowrap");
   await page.getByLabel(/overall.*minutes/i).fill("5");
-  await page.getByText("4:00 unallocated", { exact: true }).waitFor();
-  await page.getByText("AI plan", { exact: true }).click();
-  const generate = page.getByRole("button", { name: "Generate" });
+  await page.getByText("4:00 left to assign", { exact: true }).waitFor();
+  await page.getByText("Allocate time with AI", { exact: true }).click();
+  const generate = page.getByRole("button", { name: "Generate section times" });
   assert.equal(await page.getByRole("link", { name: "Open Vercel settings" }).count(), 0);
   assert.equal(await page.getByLabel("Private preview access code", { exact: true }).count(), 0);
   assert.equal(await generate.isEnabled(), true);
   assert.equal(await page.locator("#section-plan-estimate").count(), 0);
   await generate.click();
-  const plan = page.getByRole("heading", { name: "Plan · 5:00" });
+  const plan = page.getByRole("heading", { name: "Section times · 5:00" });
   await plan.waitFor();
   const scriptField = page.getByRole("textbox", { name: "Script (optional)" });
   await scriptField.fill(speechScript);
@@ -128,6 +128,7 @@ try{
   assert.equal(await apply.isEnabled(), true);
   await page.getByLabel("Section 2 name").fill("Main idea");
   await apply.click();
+  assert.equal(await page.getByText(/left to assign|over target/).count(), 0);
   assert.doesNotMatch(await page.locator("main").innerText(), /Fully allocated|Sections \(min:sec\)|Save setup/);
   const storedScript = await page.waitForFunction(() =>
     JSON.parse(localStorage.getItem("tick-tock-autosave") ?? "{}")["guest|individual"]?.speechScript);

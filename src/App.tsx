@@ -1891,7 +1891,7 @@ export default function App() {
             </div>
             {presentationTarget !== null && remainingAllocation !== 0 && (
               <p className="field__hint">
-                {formatTime(Math.abs(remainingAllocation))} {remainingAllocation > 0 ? "unallocated" : "over"}
+                {formatTime(Math.abs(remainingAllocation))} {remainingAllocation > 0 ? "left to assign" : "over target"}
               </p>
             )}
             {import.meta.env.VITE_AI_PAID_REVIEW_ENABLED === "true" && presentationTarget !== null && editingId === null && (
