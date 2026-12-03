@@ -41,7 +41,7 @@ test("fake model can exercise the request schema without a provider key",async()
   delete process.env.AI_LIVE_MOCK;
 });
 
-test("live model can draw a short cue from script and saved rehearsal before speech", async (t) => {
+test("live cues require new speech and a supporting quote", async (t) => {
   process.env.AI_LIVE_FEEDBACK_ENABLED = "true";
   process.env.AI_LIVE_MAX_CALLS_PER_INSTANCE = "12";
   process.env.AI_GATEWAY_API_KEY = "test-key";
@@ -52,44 +52,51 @@ test("live model can draw a short cue from script and saved rehearsal before spe
   });
 
   const script = "The control group received no reminder.";
+  const spoken = "We divided students into groups. The groups got different reminders.";
+  const latestSpeech = "The groups got different reminders.";
   const req = request();
   req.body = {
-    transcript: "", script, language: "en-US", section: "Study design", sectionElapsed: 1, target: 45,
+    transcript: spoken, latestSpeech, script, language: "en-US", section: "Study design", sectionElapsed: 1, target: 45,
     rehearsal: {
       attempts: [{ actualSeconds: 53, targetSeconds: 45, speechRate: 135, language: "en-US",
         transcript: "We ran the survey at noon." }],
       suggestions: ["Explain the control group."],
     },
   };
-  t.mock.method(globalThis, "fetch", async (_url, init) => {
+  const fetch = t.mock.method(globalThis, "fetch", async (_url, init) => {
     const { messages } = JSON.parse(init.body);
     const input = JSON.parse(messages[1].content);
     assert.equal(input.script, script);
-    assert.equal(input.transcript, "");
+    assert.equal(input.transcript, spoken);
+    assert.equal(input.latestSpeech, latestSpeech);
     assert.equal(input.rehearsal.attempts[0].transcriptExcerpt, "We ran the survey at noon.");
-    assert.deepEqual(input.rehearsal.suggestions, ["Explain the control group."]);
-    assert.match(messages[0].content, /Keep the cue in English/);
-    const cue = {
-      "Study design": "Mention the control group",
-      "Data collection": "Try to mention the control group before you move onto the next section",
-      "Chinese script": "准备收尾",
+    assert.match(messages[0].content, /cue itself is always in English/);
+    const [cue, evidence] = {
+      "Study design": ["Define the control group", "different reminders"],
+      "Data collection": ["Try to mention the control group before you move onto the next section", "different reminders"],
+      "Generic cue": ["Wrap up", "different reminders"],
+      "Missing quote": ["Explain the survey timing", "We ran the survey at noon"],
+      "Chinese cue": ["介绍对照组", "different reminders"],
     }[input.section];
     return Response.json({ choices: [{ message: { content: JSON.stringify({
-      cue, confidence: "high", evidence: "Study design in script",
+      cue, confidence: "high", evidence,
     }) } }] });
   });
+
+  const silent = response();
+  await handler({ ...req, body: { ...req.body, transcript: "", latestSpeech: "" } }, silent.res);
+  assert.equal(silent.get().statusCode, 400);
+  assert.equal(fetch.mock.callCount(), 0);
+
   const valid = response();
   await handler(req, valid.res);
   assert.equal(valid.get().statusCode, 200);
-  assert.equal(valid.get().body.cue, "Mention the control group");
+  assert.equal(valid.get().body.cue, "Define the control group");
 
-  const verbose = response();
-  await handler({ ...req, body: { ...req.body, section: "Data collection" } }, verbose.res);
-  assert.equal(verbose.get().statusCode, 200);
-  assert.equal(verbose.get().body.cue, "");
-
-  const translated = response();
-  await handler({ ...req, body: { ...req.body, section: "Chinese script", language: "zh-CN" } }, translated.res);
-  assert.equal(translated.get().statusCode, 200);
-  assert.equal(translated.get().body.cue, "");
+  for (const section of ["Data collection", "Generic cue", "Missing quote", "Chinese cue"]) {
+    const filtered = response();
+    await handler({ ...req, body: { ...req.body, section } }, filtered.res);
+    assert.equal(filtered.get().statusCode, 200);
+    assert.equal(filtered.get().body.cue, "");
+  }
 });

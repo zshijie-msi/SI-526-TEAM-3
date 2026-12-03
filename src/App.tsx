@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import tickTockIcon from "./assets/tick-tock-icon.png";
 import tickTockWordmark from "./assets/tick-tock-wordmark.png";
 import { MicrophoneControl, CoachReport } from "./ai/CoachUI";
-import { countSpeechUnits, presentPaceCue, summarizeSpeech } from "./ai/metrics";
+import { summarizeSpeech } from "./ai/metrics";
 import { useSpeechCoach } from "./ai/useSpeechCoach";
 import { buildSpeechFeedback, timingPracticePrompt } from "./ai/speechFeedback";
 import { createRehearsalRun, historyForPresentation, historyOwner, readHistory, upsertHistory, writeHistory, type ContentFeedback, type RehearsalFeedback } from "./ai/history";
@@ -487,6 +487,7 @@ const MODES: {
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>("concepts");
+  const [showWelcome, setShowWelcome] = useState(true);
   const [presentationMode, setPresentationMode] = useState<PresentationMode>("individual");
   const [title, setTitle] = useState("");
   const [sections, setSections] = useState<Section[]>(INITIAL_SECTIONS);
@@ -565,6 +566,7 @@ export default function App() {
     sectionId: sections[activeIndex]?.id ?? -1,
     totalElapsed,
     script: speechScript,
+    live: screen === "present",
   });
   const speechTimedSections = useMemo(() => sections.map((section, index) => ({
     ...section,
@@ -576,9 +578,6 @@ export default function App() {
     () => summarizeSpeech(speechCoach.segments, speechTimedSections, totalElapsed, speechCoach.language),
     [speechCoach.segments, speechTimedSections, totalElapsed, speechCoach.language],
   );
-  const currentSpeechWords = speechCoach.segments
-    .filter((segment) => segment.sectionId === sections[activeIndex]?.id)
-    .reduce((sum, segment) => sum + countSpeechUnits(segment.text, segment.language ?? speechCoach.language), 0);
   const effectiveHistoryId = activeSavedId ?? aiHistoryId;
   const historyOwnerKey = historyOwner(account?.email);
   const presentationHistory = useMemo(
@@ -637,6 +636,11 @@ export default function App() {
       setIsRunning(true);
     }
   };
+
+  useEffect(() => {
+    const welcomeTimer = window.setTimeout(() => setShowWelcome(false), 1800);
+    return () => window.clearTimeout(welcomeTimer);
+  }, []);
 
   useEffect(() => {
     if (!isRunning || (screen !== "rehearse" && screen !== "present")) return;
@@ -1484,6 +1488,18 @@ export default function App() {
     </section>
   );
 
+  if (showWelcome) {
+    return (
+      <main className="welcome-screen" aria-label="Tick-Tock welcome">
+        <div className="welcome-screen__content">
+          <img className="welcome-screen__icon" alt="" src={tickTockIcon} />
+          <img className="welcome-screen__wordmark" alt="Tick-Tock" src={tickTockWordmark} />
+          <p>Practice your pace.</p>
+        </div>
+      </main>
+    );
+  }
+
   if (screen === "account") {
     return (
       <main className="app-shell account-screen">
@@ -2197,12 +2213,11 @@ export default function App() {
     const current = sections[activeIndex];
     const isLast = activeIndex === sections.length - 1;
     const remaining = current.target - sectionElapsed;
-    const paceCue = liveFeedback.enabled && isRunning && !presentExitDestination
-      ? presentPaceCue({ target: current.target, sectionElapsed, sectionWords: currentSpeechWords, language: speechCoach.language })
-      : null;
-    const cue = liveFeedback.cue ?? paceCue;
-    const microphoneStatus = liveFeedback.enabled && (!speechCoach.available || speechCoach.error)
-      ? "Microphone unavailable"
+    const listening = liveFeedback.enabled && isRunning && !presentExitDestination;
+    const cue = listening
+      ? liveFeedback.cue || liveFeedback.error || (speechCoach.error || !speechCoach.available
+        ? "Microphone unavailable"
+        : speechCoach.listening ? "Listening…" : "")
       : "";
     const nextSpeaker = !isLast && presentationMode === "group" &&
       sections[activeIndex + 1].speaker !== current.speaker
@@ -2228,7 +2243,7 @@ export default function App() {
             />
           )}
           <div className="present-cue" role="status" aria-atomic="true">
-            {cue || liveFeedback.error || microphoneStatus}
+            {cue}
           </div>
         </section>
 

@@ -132,17 +132,6 @@ function speakingRateCue(sectionWords: number, sectionElapsed: number, language:
   return null;
 }
 
-/** Keep live timing cues brief and wait until a short section is almost over. */
-export function presentPaceCue({
-  target, sectionElapsed, sectionWords, language,
-}: { target: number; sectionElapsed: number; sectionWords: number; language: string }): string | null {
-  const wrapAt = Math.max(target - 7, target * 0.8);
-  if (target > 0 && sectionElapsed >= wrapAt) {
-    return "Wrap up";
-  }
-  return speakingRateCue(sectionWords, sectionElapsed, language);
-}
-
 /** Specific but cautious local feedback based on timing and recognized words. */
 export function localSuggestions(metrics: SpeechMetrics): string[] {
   if (metrics.words === 0) return ["No speech detected."];

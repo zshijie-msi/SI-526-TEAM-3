@@ -2,6 +2,26 @@ import { useEffect, useRef, useState } from "react";
 import type { SpeechSegment } from "./metrics";
 import type { liveRehearsalContext } from "./historyInsights";
 
+const checkInterval = 8_000;
+
+function newWords(transcript: string, lastTranscript: string) {
+  if (!lastTranscript) return transcript;
+  // Interim results can be corrected as they become final. Compare words so
+  // punctuation corrections alone do not trigger another coaching request.
+  const tokens = /\p{Script=Han}|[\p{L}\p{N}]+/gu;
+  const words = [...transcript.matchAll(tokens)];
+  const previous = lastTranscript.toLowerCase().match(tokens) ?? [];
+  let shared = 0;
+  while (shared < previous.length && words[shared]?.[0].toLowerCase() === previous[shared]) ++shared;
+  if (shared === words.length) return "";
+  return transcript.slice(words[shared]?.index ?? 0);
+}
+
+function hasSpeech(text: string) {
+  return (text.match(/\p{Script=Han}/gu)?.length ?? 0) >= 6 ||
+    (text.match(/[\p{L}\p{N}]+/gu)?.length ?? 0) >= 3;
+}
+
 export function useLiveFeedback({
   running, screen, segments, interim, language, sectionId, sectionName,
   sectionElapsed, target, script, rehearsalContext,
@@ -27,14 +47,13 @@ export function useLiveFeedback({
   const latest = useRef({ segments, interim, language, sectionName, sectionElapsed, target, script, rehearsalContext });
   latest.current = { segments, interim, language, sectionName, sectionElapsed, target, script, rehearsalContext };
 
-  const lastChecks = useRef(new Map<number, { text: string | null; at: number; lastCue: string }>());
-  const runRequests = useRef(0);
+  const lastChecks = useRef(new Map<number, { transcript: string; cue: string }>());
+  const lastRequestAt = useRef(0);
 
   const restartSection = () => {
     setCue(null);
     setError("");
-    const last = lastChecks.current.get(sectionId);
-    if (last) lastChecks.current.set(sectionId, { text: null, at: last.at, lastCue: "" });
+    lastChecks.current.delete(sectionId);
     setRevision((current) => current + 1);
   };
 
@@ -43,38 +62,40 @@ export function useLiveFeedback({
     setCue(null);
     setError("");
     lastChecks.current.clear();
-    runRequests.current = 0;
+    lastRequestAt.current = 0;
   };
 
   useEffect(() => {
     if (!configured || !enabled || !running || screen !== "present") return;
     const controller = new AbortController();
     let pending = false;
-    let stopChecks = false;
 
     const tick = async () => {
-      if (pending || stopChecks || controller.signal.aborted || runRequests.current >= 8) return;
+      if (pending || controller.signal.aborted) return;
+      const now = Date.now();
+      if (now - lastRequestAt.current < checkInterval) return;
+
       const input = latest.current;
       const speech = input.segments.filter((part) => part.sectionId === sectionId).map((part) => part.text);
-      const transcript = [...speech, input.interim].join(" ").trim().slice(-4000);
-      const script = input.script.trim().slice(0, 12_000);
-      const hasContext = Boolean(script || input.rehearsalContext?.suggestions.length ||
-        input.rehearsalContext?.attempts.some((attempt) => attempt.transcript));
+      const transcript = [...speech, input.interim].filter(Boolean).join(" ").trim();
       const last = lastChecks.current.get(sectionId);
-      const now = Date.now();
-      if (last && now - last.at < 16_000) return;
-      if (last?.text != null && (transcript === last.text || transcript.length < 30)) return;
-      if (transcript.length < 30 && !hasContext) return;
+      const delta = newWords(transcript, last?.transcript ?? "");
+      if (!hasSpeech(delta)) return;
 
-      lastChecks.current.set(sectionId, { text: transcript, at: now, lastCue: last?.lastCue ?? "" });
+      const check = { transcript, cue: last?.cue ?? "" };
+      lastChecks.current.set(sectionId, check);
+      lastRequestAt.current = now;
       pending = true;
-      runRequests.current++;
       try {
         const response = await fetch("/api/live-coach", {
           method: "POST", signal: controller.signal,
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            transcript, language: input.language, script,
+            transcript: transcript.slice(-1800),
+            latestSpeech: delta.slice(-650),
+            previousCue: check.cue,
+            language: input.language,
+            script: input.script.trim().slice(0, 12_000),
             section: input.sectionName.slice(0, 100),
             sectionElapsed: input.sectionElapsed,
             target: input.target,
@@ -82,20 +103,21 @@ export function useLiveFeedback({
           }),
         });
         if (controller.signal.aborted) return;
-        if (response.status === 429) {
-          lastChecks.current.set(sectionId, { text: null, at: now, lastCue: last?.lastCue ?? "" });
-          return;
-        }
         if (!response.ok) {
-          setError("AI cues unavailable");
-          stopChecks = response.status === 503;
+          if (response.status === 429) {
+            lastChecks.current.set(sectionId, last ?? { transcript: "", cue: "" });
+            const retryAfter = Number(response.headers.get("Retry-After"));
+            lastRequestAt.current = now + Math.max(0, (Number.isFinite(retryAfter) ? retryAfter * 1000 : 0) - checkInterval);
+          } else {
+            setError("AI cues unavailable");
+          }
           return;
         }
         const body = await response.json() as { cue?: string; confidence?: string };
         if (controller.signal.aborted) return;
         const text = typeof body.cue === "string" ? body.cue.trim() : "";
-        if (text && text.length <= 58 && body.confidence !== "low" && text !== last?.lastCue) {
-          lastChecks.current.set(sectionId, { text: transcript, at: now, lastCue: text });
+        if (text && text.length <= 58 && body.confidence !== "low" && text !== check.cue) {
+          check.cue = text;
           setCue({ sectionId, text });
         }
         setError("");
@@ -106,7 +128,7 @@ export function useLiveFeedback({
       }
     };
 
-    const timer = window.setInterval(() => { void tick(); }, 1000);
+    const timer = window.setInterval(() => { void tick(); }, 500);
     return () => {
       window.clearInterval(timer);
       controller.abort();
@@ -115,7 +137,7 @@ export function useLiveFeedback({
 
   useEffect(() => {
     if (!cue) return;
-    const timeout = window.setTimeout(() => setCue(null), 7000);
+    const timeout = window.setTimeout(() => setCue(null), 6000);
     return () => window.clearTimeout(timeout);
   }, [cue]);
 

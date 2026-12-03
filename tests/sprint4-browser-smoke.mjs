@@ -95,7 +95,8 @@ try{
     }] } });
   });
   await page.goto(origin);
-  console.log("E2E: home loaded");
+  await page.getByRole("main", { name: "Tick-Tock welcome" }).getByText("Practice your pace.").waitFor();
+  console.log("E2E: Welcome loaded");
   await page.getByRole("button",{name:/Individual/i}).first().click();
   console.log("E2E: individual library");
   await page.getByRole("button",{name:/Start new presentation/i}).click();
@@ -137,31 +138,36 @@ try{
   await page.getByRole("button", { name: "Back to setup" }).click();
   assert.equal(await page.getByRole("textbox", { name: "Presentation title" }).inputValue(), "Sprint 4 AI Smoke Test");
   await page.getByRole("button", { name: "Review presentation" }).click();
+  let capturedSpeech = "Cloud transcript test";
   await page.route("**/api/transcribe", async (route) => {
     const input = route.request().postDataJSON();
     assert.equal(Buffer.from(input.audio, "base64").toString("ascii", 0, 4), "RIFF");
     assert.equal(route.request().headers()["x-ai-demo-code"], undefined);
-    await route.fulfill({ json: { text: "Cloud transcript test" } });
+    await route.fulfill({ json: { text: capturedSpeech } });
   });
   await page.evaluate(() => {
-    window.AudioContext = window.originalAudioContext;
     const originalGetUserMedia = navigator.mediaDevices.getUserMedia;
-    navigator.mediaDevices.getUserMedia = async () => {
-      const audio = new AudioContext();
-      const oscillator = audio.createOscillator();
-      const destination = audio.createMediaStreamDestination();
-      oscillator.connect(destination);
-      oscillator.start();
-      const track = destination.stream.getAudioTracks()[0];
-      const stop = track.stop.bind(track);
-      track.stop = () => { stop(); void audio.close(); window.cloudMicStopped = true; };
-      await audio.resume();
-      return destination.stream;
+    window.enableCloudAudio = () => {
+      window.AudioContext = window.originalAudioContext;
+      window.cloudMicStopped = false;
+      navigator.mediaDevices.getUserMedia = async () => {
+        const audio = new AudioContext();
+        const oscillator = audio.createOscillator();
+        const destination = audio.createMediaStreamDestination();
+        oscillator.connect(destination);
+        oscillator.start();
+        const track = destination.stream.getAudioTracks()[0];
+        const stop = track.stop.bind(track);
+        track.stop = () => { stop(); void audio.close(); window.cloudMicStopped = true; };
+        await audio.resume();
+        return destination.stream;
+      };
     };
     window.resetCloudAudio = () => {
       window.AudioContext = undefined;
       navigator.mediaDevices.getUserMedia = originalGetUserMedia;
     };
+    window.enableCloudAudio();
   });
   await page.getByRole("button", { name: "Rehearse", exact: true }).click();
   await page.getByRole("button", { name: "Microphone", exact: true }).click();
@@ -274,7 +280,8 @@ try{
     assert.equal(route.request().headers()["x-ai-demo-code"], undefined);
     assert.equal(input.script, speechScript);
     await route.fulfill({ json: {
-      cue: input.section === "Intro" ? "Lead with the decision" : "Give one example",
+      cue: input.latestSpeech.includes("twenty minutes") ? "Explain the late bus wait" :
+        input.latestSpeech.includes("arrived together") ? "Define bus bunching" : "Explain the five-minute gaps",
       confidence: "high",
     } });
   });
@@ -293,18 +300,32 @@ try{
   assert.equal(await cue.innerText(), "");
   await page.waitForTimeout(1200);
   assert.equal(liveInputs.length, 0);
+  capturedSpeech = "Students wait twenty minutes for the bus after class.";
+  await page.evaluate(() => window.enableCloudAudio());
   await toggle.click();
   assert.equal(await toggle.getAttribute("aria-pressed"), "true");
-  await page.getByText("Lead with the decision", { exact: true }).waitFor();
+  await page.getByText("Listening…", { exact: true }).waitFor();
+  assert.equal(liveInputs.length, 0, "A script alone must not trigger a live cue");
+  await page.getByText("Explain the late bus wait", { exact: true }).waitFor({ timeout: 15000 });
   assert.equal(liveInputs[0].section, "Intro");
-  assert.equal(liveInputs[0].transcript, "");
+  assert.equal(liveInputs[0].latestSpeech, capturedSpeech);
   assert.equal(liveInputs[0].rehearsal.attempts.length, 2);
   assert.ok(liveInputs[0].rehearsal.suggestions.includes("Name the decision each meeting should end with."));
   assert.ok(liveInputs[0].rehearsal.attempts.every((attempt) => attempt.transcript === undefined));
+
+  capturedSpeech = "We measured how often the buses arrived together.";
+  await page.getByText("Define bus bunching", { exact: true }).waitFor({ timeout: 15000 });
+  assert.equal(liveInputs[1].section, "Intro");
+  assert.ok(liveInputs[1].transcript.includes("twenty minutes"));
+  assert.ok(liveInputs[1].latestSpeech.startsWith(capturedSpeech));
+  assert.equal(liveInputs[1].previousCue, "Explain the late bus wait");
+
   await page.getByRole("button", { name: "Next section", exact: true }).click();
-  await page.getByText("Give one example", { exact: true }).waitFor();
-  assert.equal(liveInputs[1].section, "Main idea");
-  assert.match(liveInputs[1].transcript, /^We break every large assignment/);
+  capturedSpeech = "We then spaced arrivals five minutes apart.";
+  await page.getByText("Explain the five-minute gaps", { exact: true }).waitFor({ timeout: 15000 });
+  assert.equal(liveInputs[2].section, "Main idea");
+  assert.match(liveInputs[2].transcript, /^We then spaced arrivals/);
+  assert.doesNotMatch(liveInputs[2].transcript, /twenty minutes/);
   await toggle.click();
   assert.equal(await cue.innerText(), "");
   assert.equal(await toggle.getAttribute("aria-pressed"), "false");
@@ -339,15 +360,17 @@ try{
   const groupPresentSetup = await checkTimerControls();
   await page.getByRole("button", { name: "AI Sync Cues" }).click();
   await page.clock.fastForward(59_000);
-  await page.getByText("Wrap up", { exact: true }).waitFor();
+  await page.getByText("Listening…", { exact: true }).waitFor();
+  assert.equal(await page.getByText("Wrap up", { exact: true }).count(), 0);
+  assert.equal(liveInputs.length, 3, "Silence near the time target should not trigger advice");
   await groupPresentSetup.click();
   await (await checkExitDialog()).exit.click();
   await page.getByRole("heading", { name: "Group setup" }).waitFor();
   assert.equal(await page.getByRole("textbox", { name: "Presentation title" }).inputValue(), "Group rehearsal");
   assert.deepEqual(errors,[],"React/browser page errors");
-  assert.deepEqual(modelCalls.map(url => new URL(url).pathname),
-    ["/api/section-plan", "/api/section-plan", "/api/transcribe", "/api/ai-feedback", "/api/ai-feedback",
-      "/api/live-coach", "/api/live-coach"]);
+  assert.deepEqual(modelCalls.map(url => new URL(url).pathname).filter(path => path !== "/api/transcribe"),
+    ["/api/section-plan", "/api/section-plan", "/api/ai-feedback", "/api/ai-feedback",
+      "/api/live-coach", "/api/live-coach", "/api/live-coach"]);
   console.log("SPRINT4 BROWSER SMOKE PASSED: script planning, saved rehearsals, and opt-in Present cues");
 
 }catch(err){

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { countEnglishWords, countSpeechUnits, wordsPerMinute, summarizeSpeech, livePaceCue, presentPaceCue, localSuggestions } from "../src/ai/metrics.ts";
+import { countEnglishWords, countSpeechUnits, wordsPerMinute, summarizeSpeech, livePaceCue, localSuggestions } from "../src/ai/metrics.ts";
 import { buildSpeechFeedback } from "../src/ai/speechFeedback.ts";
 
 test("speech feedback uses recognized words and actual microphone coverage", () => {
@@ -69,7 +69,6 @@ test("Chinese metrics use approximate units per minute and never English WPM thr
   assert.match(metrics.rateLabel, /Units\/min/);
   assert.equal(livePaceCue({target: 60, sectionElapsed: 30, sectionWords: 100, language: "zh-CN"}), null);
   assert.match(livePaceCue({target: 60, sectionElapsed: 55, sectionWords: 100, language: "zh-CN"}), /Wrap up/);
-  assert.equal(presentPaceCue({target: 60, sectionElapsed: 55, sectionWords: 100, language: "zh-CN"}), "Wrap up");
   const { suggestions } = buildSpeechFeedback([{
     id: 1, name: "Intro", transcript: "嗯，我们今天讨论交通。嗯，先说公交。",
     capturedUnits: 17, capturedSeconds: 6, actualSeconds: 7, targetSeconds: 15,

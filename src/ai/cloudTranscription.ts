@@ -1,5 +1,3 @@
-const framesPerClip = 50;
-
 function encodeWav(frames: ArrayBuffer[]) {
   const length = frames.reduce((total, frame) => total + frame.byteLength, 0);
   const wav = new Uint8Array(44 + length);
@@ -40,8 +38,9 @@ function containsSound(frames: ArrayBuffer[]) {
 }
 
 export function startCloudTranscription({
-  onReady, getElapsed, onTranscript, onError,
+  onReady, getElapsed, onTranscript, onError, clipSeconds,
 }: {
+  clipSeconds: number;
   onReady(): void;
   getElapsed(): number;
   onTranscript(text: string, capturedAt: number): void;
@@ -55,6 +54,8 @@ export function startCloudTranscription({
   let tail = Promise.resolve();
   let queued = 0;
   let stopped = false;
+  let ready = false;
+  let startTimeout: number | undefined;
 
   const submit = () => {
     const clip = frames;
@@ -87,6 +88,7 @@ export function startCloudTranscription({
   };
 
   const disposeAudio = () => {
+    window.clearTimeout(startTimeout);
     if (worklet) worklet.port.onmessage = null;
     stream?.getTracks().forEach((track) => track.stop());
     if (context && context.state !== "closed") void context.close().catch(() => {});
@@ -105,11 +107,16 @@ export function startCloudTranscription({
       worklet = new AudioWorkletNode(context, "ticktock-pcm16");
       worklet.port.onmessage = ({ data }: MessageEvent<ArrayBuffer>) => {
         if (stopped || !(data instanceof ArrayBuffer) || data.byteLength !== 3200) return;
+        if (!ready) {
+          ready = true;
+          window.clearTimeout(startTimeout);
+          onReady();
+        }
         frames.push(data);
-        if (frames.length >= framesPerClip) submit();
+        if (frames.length >= clipSeconds * 10) submit();
       };
       source.connect(worklet).connect(context.destination);
-      onReady();
+      startTimeout = window.setTimeout(() => { if (!ready && !stopped) onError(false); }, 4000);
     } catch (error) {
       if (!stopped) onError(error instanceof DOMException && error.name === "NotAllowedError");
     }

@@ -37,13 +37,16 @@ export function useSpeechCoach({
   sectionId,
   totalElapsed,
   script,
+  live,
 }: {
   active: boolean;
   sectionId: number;
   totalElapsed: number;
   script: string;
+  live: boolean;
 }) {
   const [enabled, setEnabled] = useState(false);
+  const [listening, setListening] = useState(false);
   const [browserFallback, setBrowserFallback] = useState(false);
   const cloudConfigured = import.meta.env.VITE_AI_PAID_REVIEW_ENABLED === "true" &&
     Boolean(window.AudioContext && navigator.mediaDevices?.getUserMedia);
@@ -66,6 +69,7 @@ export function useSpeechCoach({
   const reset = () => {
     runRevision.current++;
     setEnabled(false);
+    setListening(false);
     setSegments([]);
     setInterim(null);
     setError("");
@@ -116,9 +120,15 @@ export function useSpeechCoach({
       }
     };
     recognition.onaudiostart = () => {
-      if (!disposed && !finishCapture && audioStartedAt === null) audioStartedAt = performance.now();
+      if (!disposed && !finishCapture && audioStartedAt === null) {
+        audioStartedAt = performance.now();
+        setListening(true);
+      }
     };
-    recognition.onaudioend = endAudioCapture;
+    recognition.onaudioend = () => {
+      endAudioCapture();
+      if (sameRun()) setListening(false);
+    };
 
     recognition.onresult = (event) => {
       if (disposed || !sameRun() || captureRevision.current !== restartRevision) return;
@@ -171,6 +181,7 @@ export function useSpeechCoach({
 
     recognition.onend = () => {
       endAudioCapture();
+      setListening(false);
       started = false;
       if (finishCapture) {
         finishCapture();
@@ -195,6 +206,7 @@ export function useSpeechCoach({
     };
     return () => {
       endAudioCapture();
+      setListening(false);
       if (restartTimer !== null) window.clearTimeout(restartTimer);
       if (!started) {
         detach();
@@ -229,8 +241,10 @@ export function useSpeechCoach({
     let failed = false;
 
     const capture = startCloudTranscription({
+      clipSeconds: live ? 4 : 5,
       onReady: () => {
         audioStartedAt = performance.now();
+        setListening(true);
         setError("");
       },
       getElapsed: () => elapsed.current,
@@ -252,7 +266,8 @@ export function useSpeechCoach({
       },
     });
     return () => {
-      const keepLastWords = !failed && sameRun() && captureRevision.current === restartRevision;
+      setListening(false);
+      const keepLastWords = !live && !failed && sameRun() && captureRevision.current === restartRevision;
       if (audioStartedAt !== null && keepLastWords) {
         const seconds = (performance.now() - audioStartedAt) / 1000;
         setCaptureSecondsBySection((current) => ({
@@ -266,11 +281,12 @@ export function useSpeechCoach({
         void capture.stop(false);
       }
     };
-  }, [enabled, active, useCloud, sectionId, restartRevision]);
+  }, [enabled, active, useCloud, sectionId, restartRevision, live]);
 
   return {
     available,
     enabled,
+    listening: active && enabled && listening,
     setEnabled: (next: boolean) => {
       if (next) {
         setError("");
