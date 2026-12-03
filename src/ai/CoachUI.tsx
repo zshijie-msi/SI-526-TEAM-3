@@ -24,7 +24,7 @@ export function MicrophoneControl({
       {enabled && (
         <div className="rehearsal-live-transcript">
           <strong>Live transcript</strong>
-          <p>{[transcript, interim].filter(Boolean).join(" ") || "Waiting for speech…"}</p>
+          <p>{[transcript, interim].filter(Boolean).join(" ") || "Listening…"}</p>
         </div>
       )}
     </section>
@@ -107,7 +107,7 @@ export function CoachReport({
         summary?: string; nextSteps?: string[]; error?: string;
       };
       if (rehearsal && response.ok && !result.suggestions?.length) {
-        setRemoteError("No additional AI suggestions. Your speech feedback is ready.");
+        setRemoteError("No new suggestions.");
         return;
       }
       if (!response.ok) throw new Error(result.error || "Feedback request failed.");
@@ -122,7 +122,7 @@ export function CoachReport({
     } catch (cause) {
       if (!controller.signal.aborted) {
         setRemoteError(rehearsal
-          ? "AI suggestions are unavailable. Your speech feedback is ready."
+          ? "AI feedback unavailable."
           : cause instanceof Error ? cause.message : "Feedback is unavailable.");
       }
     } finally {
@@ -138,7 +138,7 @@ export function CoachReport({
     <section className="speech-coach-report" aria-label="Speech feedback">
       {(remoteVisible || rehearsal) && (
         <div className="speech-coach-remote">
-          <h2>{rehearsal ? "Rehearsal feedback" : "AI rehearsal feedback"}</h2>
+          <h2>{rehearsal ? "Feedback" : "AI feedback"}</h2>
           {rehearsal && (
             <>
               {!rehearsal.transcriptPending && rehearsal.speechSuggestions.length > 0 && (
@@ -162,14 +162,14 @@ export function CoachReport({
                 ))}
               </details>
               {rehearsal.transcriptPending
-                ? <p role="status">Finishing transcript…</p>
-                : !hasTranscript && <p>No speech captured. Enable the microphone next time or add what you said.</p>}
+                ? <p role="status">Transcribing…</p>
+                : !hasTranscript && <p>No speech captured.</p>}
             </>
           )}
           {remoteVisible && <>
             <button type="button" onClick={() => { void requestRemoteReview(); }}
               disabled={!canRequestReview}>
-              {remoteLoading ? "Generating..." : "Generate AI feedback"}
+              {remoteLoading ? "Generating..." : "Get AI feedback"}
             </button>
           </>}
           {remoteError && <p role="alert">{remoteError}</p>}

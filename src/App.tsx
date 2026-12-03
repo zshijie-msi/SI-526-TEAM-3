@@ -656,13 +656,13 @@ export default function App() {
 
   useEffect(() => {
     if (!storageSet("tick-tock-presentations", JSON.stringify(savedPresentations))) {
-      setStorageError("Couldn’t save presentations.");
+      setStorageError("Couldn’t save.");
     }
   }, [savedPresentations]);
 
   useEffect(() => {
     if (!storageSet(AUTOSAVE_KEY, JSON.stringify(autosaves))) {
-      setStorageError("Couldn’t autosave draft.");
+      setStorageError("Autosave failed.");
     }
   }, [autosaves]);
 
@@ -788,7 +788,7 @@ export default function App() {
     if (seconds > 59) return { error: "Seconds must be between 0 and 59." };
     if (!draftName.trim() && target === 0) return { error: "Add a section name and a target time." };
     if (!draftName.trim()) return { error: "Add a section name." };
-    if (target === 0) return { error: "Set a target time of at least 1 second." };
+    if (target === 0) return { error: "Set a time of 1s or more." };
     return { target };
   };
 
@@ -849,7 +849,7 @@ export default function App() {
     const nextSections = commitOpenEditor();
     if (!nextSections) return;
     if (!title.trim() || nextSections.length === 0) {
-      setFormError("Add a presentation title and at least one section.");
+      setFormError("Add a title and a section.");
       return;
     }
     setFormError("");
@@ -1105,7 +1105,7 @@ export default function App() {
       return;
     }
     if (!title.trim()) {
-      setFormError("Add a presentation title before saving.");
+      setFormError("Add a title to save.");
       return;
     }
     // Update the open item (no duplicates) only if it belongs to the current demo profile.
@@ -1121,14 +1121,14 @@ export default function App() {
     setActiveSavedId(id);
     setSavedSignature(setupSignature(saved));
     setFormError("");
-    showSaveFeedback("Setup saved");
+    showSaveFeedback("Saved");
   };
 
   const signIn = () => {
     const name = accountName.trim();
     const email = accountEmail.trim().toLowerCase();
     if (!name || !/^\S+@\S+\.\S+$/.test(email)) {
-      setAccountError("Enter your name and a valid email address.");
+      setAccountError("Enter a name and valid email.");
       return;
     }
     const nextAccount = { name, email };
@@ -1351,7 +1351,7 @@ export default function App() {
         name={pendingConfirm.presentation.title}
         onCancel={() => setPendingConfirm(null)}
         onConfirm={confirmPending}
-        title="Delete this presentation?"
+        title="Delete presentation?"
       />
     ) : pendingConfirm.kind === "discard" ? (
       <ConfirmDialog
@@ -1360,7 +1360,7 @@ export default function App() {
         name={pendingDraftName}
         onCancel={() => setPendingConfirm(null)}
         onConfirm={confirmPending}
-        title="Discard this draft?"
+        title="Discard draft?"
       />
     ) : (
       <ConfirmDialog
@@ -1368,7 +1368,7 @@ export default function App() {
         name={pendingDraftName}
         onCancel={() => setPendingConfirm(null)}
         onConfirm={confirmPending}
-        title="Replace your autosaved draft?"
+        title="Replace draft?"
       />
     )
   );
@@ -1398,7 +1398,7 @@ export default function App() {
       return;
     }
     if (speakers.some((speaker) => speaker.toLowerCase() === name.toLowerCase())) {
-      setSpeakerError(`${name} is already on the list.`);
+      setSpeakerError(`${name} already exists.`);
       return;
     }
     setSpeakers((current) => [...current, name]);
@@ -1427,23 +1427,23 @@ export default function App() {
   };
 
   // ----- Shared pieces rendered on several screens -----
-  const saveButtonLabel = !account || !activeSavedId ? "Save setup" : hasUnsavedChanges ? "Save changes" : "Setup saved";
   const saveDisabled = Boolean(account && activeSavedId && !hasUnsavedChanges);
+  const saveButtonLabel = saveDisabled ? "Saved" : "Save";
 
   const autosaveStatus = !autosaveOn
     ? ""
-    : !activeSavedId || hasUnsavedChanges ? "Draft autosaved" : "";
+    : !activeSavedId || hasUnsavedChanges ? "Autosaved" : "";
 
-  const saveFeedback = saveConfirmation && (
-    <div aria-live="polite" className="save-confirmation" role="status">
-      <Icon name="check" size={17} />{saveConfirmation}
+  const saveFeedback = (
+    <div aria-live="polite" className="sr-only" role="status">
+      {saveConfirmation}
     </div>
   );
 
   const savePanel = (
     <>
       <div className="presentation-save-panel">
-        <strong>Presentation setup</strong>
+        <strong>Setup</strong>
         <Button
           disabled={saveDisabled}
           icon={saveDisabled ? "check" : "save"}
@@ -1525,7 +1525,7 @@ export default function App() {
                 <span>{userPresentations.length === 1 ? "saved presentation" : "saved presentations"}</span>
               </div>
               <Button className="button--full" icon="home" onClick={goHome}>
-                View my presentations
+                Presentations
               </Button>
               <Button className="button--full" onClick={signOut} variant="secondary">
                 Sign out
@@ -1591,7 +1591,7 @@ export default function App() {
         </header>
         <section className="gallery-content">
           <div className="gallery-intro">
-            <h1>{account ? "Your presentations" : "Start a presentation"}</h1>
+            <h1>Presentations</h1>
           </div>
           <div className="concept-grid">
             {MODES.map((mode) => {
@@ -1634,12 +1634,12 @@ export default function App() {
         <AppHeader account={account} onAccount={() => openAccount("presentations")} onHome={goHome} />
         <div className="direction-strip">
           <button onClick={goHome} type="button">
-            <Icon name="arrow-left" size={17} /> Change mode
+            <Icon name="arrow-left" size={17} /> Modes
           </button>
           <span>{mode} presentation</span>
         </div>
         <section className="page-content">
-          <h1>My presentations</h1>
+          <h1>Presentations</h1>
           {storageError && (
             <p className="form-error" role="alert"><Icon name="warning" size={18} />{storageError}</p>
           )}
@@ -1647,7 +1647,7 @@ export default function App() {
           {draft && (
             <section aria-label="Current draft" className="library-section library-section--continue">
               <div className="section-heading">
-                <h2>Current draft</h2>
+                <h2>Draft</h2>
               </div>
               <article className="saved-presentation library-card library-card--draft">
                 <button
@@ -1692,7 +1692,7 @@ export default function App() {
             onClick={() => requestStartNew(mode)}
             variant={draft ? "secondary" : "primary"}
           >
-            Start new presentation
+            New presentation
           </Button>
           {account && (
             <section aria-label="Saved presentations" className="library-section">
@@ -1776,7 +1776,7 @@ export default function App() {
             />
           </label>
           <fieldset className="field time-field">
-            <legend className="field__label">Target time (mm:ss) <RequiredMark /></legend>
+            <legend className="field__label">Target time <RequiredMark /></legend>
             <div className="time-field__inputs">
               <label className="time-field__unit">
                 <input
@@ -1833,7 +1833,7 @@ export default function App() {
         </div>
         {formError && <div className="form-error" role="alert"><Icon name="warning" size={18} />{formError}</div>}
         <Button className="button--full" icon={isEditingExisting ? "check" : "plus"} onClick={saveSection}>
-          {isEditingExisting ? "Save changes" : "Add section"}
+          {isEditingExisting ? "Save" : "Add section"}
         </Button>
       </div>
     );
@@ -1842,7 +1842,7 @@ export default function App() {
         <AppHeader account={account} onAccount={() => openAccount("setup")} onHome={goHome} />
         <div className="direction-strip">
           <button onClick={() => openLibrary(presentationMode)} type="button">
-            <Icon name="arrow-left" size={17} /> My presentations
+            <Icon name="arrow-left" size={17} /> Presentations
           </button>
           <span>{presentationMode} presentation</span>
         </div>
@@ -1853,6 +1853,7 @@ export default function App() {
           <div className="setup-heading">
             <h1>{presentationMode === "group" ? "Group setup" : "Presentation setup"}</h1>
             <Button
+              className="save-setup-button"
               disabled={saveDisabled}
               icon={saveDisabled ? "check" : "save"}
               onClick={() => savePresentation()}
@@ -1861,7 +1862,7 @@ export default function App() {
               {saveButtonLabel}
             </Button>
           </div>
-          {autosaveStatus && !saveConfirmation && (
+          {autosaveStatus && (
             <p
               aria-live="polite"
               className={`autosave-status ${account && activeSavedId && hasUnsavedChanges ? "autosave-status--dirty" : ""}`}
@@ -1882,15 +1883,16 @@ export default function App() {
           </label>
 
           <div className="presentation-target-field">
-            <h2>Overall presentation target</h2>
+            <h2>Total target</h2>
             <div className="time-field__inputs">
               <label className="time-field__unit"><input aria-label="Overall target minutes" inputMode="numeric" placeholder="mm" value={targetMinutes} onChange={(e) => { const v=digitsOnly(e.target.value).slice(0,3); setTargetMinutes(v); const seconds=Number(targetSeconds || 0); setPresentationTarget(Number(v)*60+seconds || null); }}/><span>minutes</span></label>
               <span className="time-field__colon">:</span>
               <label className="time-field__unit"><input aria-label="Overall target seconds" inputMode="numeric" placeholder="ss" value={targetSeconds} onChange={(e) => { const v=digitsOnly(e.target.value).slice(0,2); if(Number(v)>59) return; setTargetSeconds(v); setPresentationTarget(Number(targetMinutes || 0)*60+Number(v) || null); }}/><span>seconds</span></label>
             </div>
-            {presentationTarget !== null && (
-              <p className="field__hint">{remainingAllocation === 0 ? "Fully allocated" :
-                `${formatTime(Math.abs(remainingAllocation))} ${remainingAllocation > 0 ? "unallocated" : "over target"}`}</p>
+            {presentationTarget !== null && remainingAllocation !== 0 && (
+              <p className="field__hint">
+                {formatTime(Math.abs(remainingAllocation))} {remainingAllocation > 0 ? "unallocated" : "over"}
+              </p>
             )}
             {import.meta.env.VITE_AI_PAID_REVIEW_ENABLED === "true" && presentationTarget !== null && editingId === null && (
               <SectionPlan key={JSON.stringify([presentationTarget, title, sections])}
@@ -1943,7 +1945,7 @@ export default function App() {
                   <label className="field"><span className="field__label">Rename {renamingSpeaker}</span>
                     <input autoFocus value={renameValue} onChange={(event) => setRenameValue(event.target.value)} onKeyDown={(event) => { if(event.key === "Enter") saveSpeakerRename(); if(event.key === "Escape") setRenamingSpeaker(null); }}/>
                   </label>
-                  <Button onClick={saveSpeakerRename}>Save name</Button>
+                  <Button onClick={saveSpeakerRename}>Save</Button>
                   <Button variant="secondary" onClick={() => setRenamingSpeaker(null)}>Cancel</Button>
                   {speakerError && <p role="alert" className="form-error">{speakerError}</p>}
                 </div>
@@ -1964,7 +1966,7 @@ export default function App() {
                     value={newSpeaker}
                   />
                   <div className="add-speaker__actions">
-                    <Button icon="check" onClick={addSpeaker}>Save speaker</Button>
+                    <Button icon="check" onClick={addSpeaker}>Save</Button>
                     <button className="text-button" onClick={cancelAddSpeaker} type="button">Cancel</button>
                   </div>
                   {speakerError && (
@@ -1987,10 +1989,7 @@ export default function App() {
 
           <div className="section-heading">
             <h2>Sections</h2>
-            <div className="total-time">
-              <span>Sections (min:sec)</span>
-              <strong>{formatTime(sectionsTarget)}</strong>
-            </div>
+            <div className="total-time"><strong>{formatTime(sectionsTarget)}</strong></div>
           </div>
 
           <div className="section-list">
@@ -2074,7 +2073,7 @@ export default function App() {
         </section>
         <div className="sticky-action">
           <Button className="button--full" onClick={continueToReady}>
-            Review presentation <Icon name="chevron-right" />
+            Review <Icon name="chevron-right" />
           </Button>
         </div>
       </main>
@@ -2088,14 +2087,14 @@ export default function App() {
         <section className="page-content">
           <div className="ready-navigation">
             <button className="back-link" onClick={() => openLibrary(presentationMode)} type="button">
-              <Icon name="arrow-left" /> My presentations
+              <Icon name="arrow-left" /> Presentations
             </button>
             <button className="back-link" onClick={resetToSetup} type="button">
-              <Icon name="edit" /> Edit setup
+              <Icon name="edit" /> Setup
             </button>
           </div>
           <div className="ready-hero">
-            <h1>Review presentation</h1>
+            <h1>Review</h1>
             <p>{title}</p>
           </div>
           <div className="ready-summary">
@@ -2128,7 +2127,7 @@ export default function App() {
                       <Icon name="chevron-right" size={15} />
                       {sections[index + 1].speaker
                         ? `Handoff to ${sections[index + 1].speaker}`
-                        : "Next section is unassigned"}
+                        : "Next speaker unassigned"}
                     </div>
                   )}
               </div>
@@ -2171,7 +2170,7 @@ export default function App() {
             <Icon name="arrow-left" /> Back
           </button>
           <div className="presentation-ready__intro">
-            <h1>Ready to present?</h1>
+            <h1>Ready to present</h1>
             <p>{title}</p>
           </div>
 
@@ -2257,7 +2256,7 @@ export default function App() {
         </button>
 
         {presentExitDestination && (
-          <ConfirmDialog title="Exit live presentation?" body="This run won’t be saved."
+          <ConfirmDialog title="Exit presentation?" body="This run won’t be saved."
             confirmLabel="Exit" danger onCancel={() => setPresentExitDestination(null)} onConfirm={confirmPresentExit} />
         )}
       </main>
@@ -2294,7 +2293,7 @@ export default function App() {
             onClick={() => setShowLiveBreakdown((value) => !value)}
             type="button"
           >
-            See section breakdown <Icon name="chevron-down" size={19} />
+            Sections <Icon name="chevron-down" size={19} />
           </button>
 
           {showLiveBreakdown && (
@@ -2348,8 +2347,7 @@ export default function App() {
             <div className="timer-dial__inner">
               <span>{isOver ? "Overtime" : "Section remaining"}</span>
               <strong>{isOver ? "+" : ""}{formatTime(Math.abs(remaining))}</strong>
-              {!isRunning && <small>Paused</small>}
-            </div>
+              </div>
           </div>
           {presentationMode === "group" && !isLast && (
             <div className="next-speaker">
@@ -2369,7 +2367,7 @@ export default function App() {
           </div>
           {/* SCRUM-153: on the last section, Finish is the only way out, so ending there is always Complete. */}
           {!isLast && (
-            <button className="end-link" onClick={() => finishRehearsal()} type="button">End rehearsal</button>
+            <button className="end-link" onClick={() => finishRehearsal()} type="button">End early</button>
           )}
         </section>
       </main>
@@ -2420,15 +2418,6 @@ export default function App() {
       <section className="page-content">
         <h1>Your pacing</h1>
         <p className="review-title">{title}</p>
-        {rehearsalIncomplete ? (
-          <p className="incomplete-note" role="status">
-            <Icon name="warning" size={16} /> Ended in section {rehearsalEndIndex + 1} of {sections.length}
-          </p>
-        ) : (
-          <p className="complete-note" role="status">
-            <Icon name="check" size={16} /> Rehearsal complete
-          </p>
-        )}
 
         <div className="results-hero">
           <span>Actual time</span>
@@ -2502,7 +2491,7 @@ export default function App() {
         )}
 
         <div className="result-heading">
-          <h2>Section breakdown</h2>
+          <h2>Sections</h2>
         </div>
         <div className="result-list">
           {sections.map((section, index) => {
@@ -2540,7 +2529,7 @@ export default function App() {
       </section>
       <div className="review-actions">
         <Button className="button--full" icon="play" onClick={startRehearsal}>Rehearse again</Button>
-        <Button className="button--full" onClick={resetToSetup} variant="secondary">Adjust setup</Button>
+        <Button className="button--full" onClick={resetToSetup} variant="secondary">Setup</Button>
       </div>
     </main>
   );

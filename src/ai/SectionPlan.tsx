@@ -58,7 +58,7 @@ export function SectionPlan({
       if (!response.ok) throw new Error(result.error || "Couldn't generate a plan.");
       if (!Array.isArray(result.sections) ||
           result.sections.reduce((sum, section) => sum + section.seconds, 0) !== target) {
-        throw new Error("The suggested times did not add up. Try again.");
+        throw new Error("Times don’t add up. Try again.");
       }
       if (!controller.signal.aborted) {
         setDraft(result.sections.map(({ name, seconds }) => ({ name, time: formatTime(seconds) })));
@@ -74,24 +74,22 @@ export function SectionPlan({
 
   return (
     <details className="speech-coach-remote" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>Suggest sections with AI</summary>
-      <label htmlFor="section-plan-script">Speech script (optional)</label>
+      <summary>AI plan</summary>
+      <label htmlFor="section-plan-script">Script (optional)</label>
       <textarea id="section-plan-script" className="section-plan-script" rows={4}
         maxLength={12_000} value={script} disabled={loading}
-        aria-describedby={script.trim() ? undefined : "section-plan-estimate"}
         onChange={(event) => {
           onScriptChange(event.target.value);
           setPreview(null);
           setError("");
         }} />
-      {!script.trim() && <p id="section-plan-estimate">The plan is an estimate without a script.</p>}
       <button type="button" onClick={() => { void generate(); }} disabled={loading}>
-        {loading ? "Generating…" : "Generate section plan"}
+        {loading ? "Generating…" : "Generate"}
       </button>
       {error && <p role="alert">{error}</p>}
       {preview && (
         <div className="speech-coach-remote-results" aria-label="AI section plan">
-          <h3>Suggested plan · {formatTime(target)}</h3>
+          <h3>Plan · {formatTime(target)}</h3>
           <ol>
             {preview.sections.map((section, index) => (
               <li key={index}>
@@ -111,9 +109,9 @@ export function SectionPlan({
             setPreview(null);
             setOpen(false);
           }}>
-            {preview.replacesExisting ? "Replace sections" : "Apply section plan"}
+            {preview.replacesExisting ? "Replace sections" : "Apply"}
           </button>
-          <button type="button" onClick={() => setPreview(null)}>Dismiss</button>
+          <button type="button" onClick={() => setPreview(null)}>Cancel</button>
         </div>
       )}
     </details>

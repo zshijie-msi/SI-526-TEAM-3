@@ -2,10 +2,10 @@
 
 ## Preview
 
-- In Setup, enter an overall time and open **Suggest sections with AI**. Set a target such as 5:00. Review or edit the suggested sections and durations before applying the plan.
+- In Setup, enter an overall time and open **AI plan**. Set a target such as 5:00. Review or edit the suggested sections and durations before applying the plan.
 - During Rehearse, turn **Microphone** on to see a live transcript. Select **Setup** to stop the current run and return to editing.
-- After Rehearse, select **Generate AI feedback**. AI feedback uses the rehearsal transcript and optional speech script. A run with timing alone gets a short practice tip.
-- Use **Save rehearsal to history** to keep timing and generated feedback in this browser. Transcript storage is opt-in. In **Rehearsal history**, open a saved session to see those details.
+- After Rehearse, select **Get AI feedback**. AI feedback uses the rehearsal transcript and optional speech script. A run with timing alone gets a short practice tip.
+- Use **Save** in the rehearsal panel to keep timing and generated feedback in this browser. Transcript storage is opt-in. In **Rehearsal history**, open a saved session to see those details.
 - In Present, **AI Sync Cues** starts the microphone and checks for new speech as it is transcribed. The model can use the optional script and relevant rehearsal history as context, and shows a short English cue only when it has a specific suggestion grounded in recent speech. Saved transcript excerpts are included if the rehearsal was saved with its transcript.
 
 ## Vercel configuration

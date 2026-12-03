@@ -99,23 +99,25 @@ try{
   console.log("E2E: Welcome loaded");
   await page.getByRole("button",{name:/Individual/i}).first().click();
   console.log("E2E: individual library");
-  await page.getByRole("button",{name:/Start new presentation/i}).click();
+  await page.getByRole("button",{name:/New presentation/i}).click();
   await page.getByRole("textbox", { name: "Presentation title" }).fill("Sprint 4 AI Smoke Test");
+  const save = page.locator(".setup-heading").getByRole("button", { name: "Save", exact: true });
+  assert.equal(await save.innerText(), "Save");
+  assert.equal(await save.evaluate((button) => getComputedStyle(button).whiteSpace), "nowrap");
   await page.getByLabel(/overall.*minutes/i).fill("5");
-  await page.getByText("Suggest sections with AI", { exact: true }).click();
-  const generate = page.getByRole("button", { name: "Generate section plan" });
+  await page.getByText("4:00 unallocated", { exact: true }).waitFor();
+  await page.getByText("AI plan", { exact: true }).click();
+  const generate = page.getByRole("button", { name: "Generate" });
   assert.equal(await page.getByRole("link", { name: "Open Vercel settings" }).count(), 0);
   assert.equal(await page.getByLabel("Private preview access code", { exact: true }).count(), 0);
   assert.equal(await generate.isEnabled(), true);
-  const estimate = page.getByText("The plan is an estimate without a script.", { exact: true });
-  await estimate.waitFor();
+  assert.equal(await page.locator("#section-plan-estimate").count(), 0);
   await generate.click();
-  const plan = page.getByRole("heading", { name: "Suggested plan · 5:00" });
+  const plan = page.getByRole("heading", { name: "Plan · 5:00" });
   await plan.waitFor();
-  const scriptField = page.getByRole("textbox", { name: "Speech script (optional)" });
+  const scriptField = page.getByRole("textbox", { name: "Script (optional)" });
   await scriptField.fill(speechScript);
   await plan.waitFor({ state: "hidden" });
-  await estimate.waitFor({ state: "hidden" });
   await generate.click();
   await plan.waitFor();
   const apply = page.getByRole("button", { name: "Replace sections" });
@@ -126,18 +128,19 @@ try{
   assert.equal(await apply.isEnabled(), true);
   await page.getByLabel("Section 2 name").fill("Main idea");
   await apply.click();
+  assert.doesNotMatch(await page.locator("main").innerText(), /Fully allocated|Sections \(min:sec\)|Save setup/);
   const storedScript = await page.waitForFunction(() =>
     JSON.parse(localStorage.getItem("tick-tock-autosave") ?? "{}")["guest|individual"]?.speechScript);
   assert.equal(await storedScript.jsonValue(), speechScript);
-  await page.getByRole("button",{name:/Review presentation/i}).click();
+  await page.getByRole("button",{name:/Review/i}).click();
   console.log("E2E: Ready loaded");
-  assert.ok((await page.locator(".history-panel").innerText()).includes("No saved rehearsals"));
+  assert.ok((await page.locator(".history-panel").innerText()).includes("No rehearsals yet"));
 
   assert.equal(await page.getByText("Speaking outline", { exact: true }).count(), 0);
   await page.getByRole("button", { name: "Rehearse", exact: true }).click();
   await page.getByRole("button", { name: "Back to setup" }).click();
   assert.equal(await page.getByRole("textbox", { name: "Presentation title" }).inputValue(), "Sprint 4 AI Smoke Test");
-  await page.getByRole("button", { name: "Review presentation" }).click();
+  await page.getByRole("button", { name: "Review" }).click();
   let capturedSpeech = "Cloud transcript test";
   await page.route("**/api/transcribe", async (route) => {
     const input = route.request().postDataJSON();
@@ -178,7 +181,7 @@ try{
   await page.getByRole("button", { name: "Back to setup" }).click();
   await page.waitForFunction(() => window.cloudMicStopped);
   await page.evaluate(() => window.resetCloudAudio());
-  await page.getByRole("button", { name: "Review presentation" }).click();
+  await page.getByRole("button", { name: "Review" }).click();
 
   const run=async(i)=>{
     console.log("E2E: rehearsal "+i+" starting");
@@ -187,7 +190,7 @@ try{
       await page.getByRole("button", { name: "Microphone", exact: true }).click();
       assert.equal(await page.getByRole("heading", { name: "Intro", exact: true }).isVisible(), true);
       assert.doesNotMatch(await page.locator("main").innerText(), /Presentation remaining|words recognized|WPM|Speech Coach/);
-      await page.getByText("Waiting for speech…", { exact: true }).waitFor();
+      await page.getByText("Listening…", { exact: true }).waitFor();
     }
     if (i === 2) {
       await page.evaluate(() => { window.denyMicrophone = true; });
@@ -209,10 +212,10 @@ try{
       await fillerFeedback.waitFor();
       assert.equal(feedbackRequests, 0, "Local feedback should not require a model request");
       assert.equal(await page.locator(".rehearsal-transcript").getAttribute("open"), null);
-      await page.getByRole("button", { name: "Generate AI feedback" }).click();
+      await page.getByRole("button", { name: "Get AI feedback" }).click();
       await page.getByText("Name the decision each meeting should end with.", { exact: true }).waitFor();
-      await page.getByRole("button", { name: "Generate AI feedback" }).click();
-      await page.getByText("AI suggestions are unavailable. Your speech feedback is ready.", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "Get AI feedback" }).click();
+      await page.getByText("AI feedback unavailable.", { exact: true }).waitFor();
       await fillerFeedback.waitFor();
       await page.getByText("Review transcript", { exact: true }).click();
       const intro = page.getByRole("textbox", { name: "Intro", exact: true });
@@ -223,10 +226,10 @@ try{
         === "We split every assignment into smaller chunks.");
       await page.getByText("shorter group meetings", { exact: true }).waitFor();
     } else {
-      assert.equal(await page.getByRole("button", { name: "Generate AI feedback" }).isEnabled(), false);
-      await page.getByText("No speech captured. Enable the microphone next time or add what you said.", { exact: true }).waitFor();
+      assert.equal(await page.getByRole("button", { name: "Get AI feedback" }).isEnabled(), false);
+      await page.getByText("No speech captured.", { exact: true }).waitFor();
     }
-    await page.getByRole("button",{name:/Save rehearsal to history/i}).click();
+    await page.getByRole("button",{name:/Save rehearsal/i}).click();
     const records=await page.evaluate(()=>JSON.parse(localStorage.getItem("tick-tock-ai-rehearsal-history-v1")||"[]"));
     assert.equal(records.length,i,"Wrong saved rehearsal count");
     assert.ok(records.every(r=>!r.transcriptSaved),"Transcript must be opt-in");
@@ -244,12 +247,12 @@ try{
       assert.match(records[0].feedback.suggestions[0].suggestion, /Try adding one example/);
       assert.ok(!records[0].feedback.suggestions.some(({ suggestion }) => suggestion.includes("end with")));
     }
-    await page.getByRole("button",{name:/Adjust setup/i}).click();
-    await page.getByRole("button",{name:/Review presentation/i}).click();
+    await page.getByRole("button",{name:"Setup",exact:true}).click();
+    await page.getByRole("button",{name:/Review/i}).click();
   };
   await run(1);await run(2);
   console.log("E2E: two history saves completed");
-  assert.ok((await page.locator(".history-panel").innerText()).includes("2 saved runs"));
+  assert.ok((await page.locator(".history-panel").innerText()).includes("2 runs"));
   const checkTimerControls = async () => {
     const setup = page.locator("main > header").getByRole("button", { name: "Back to setup" });
     const actions = page.locator(".run-actions");
@@ -261,7 +264,7 @@ try{
   };
 
   const checkExitDialog = async () => {
-    const dialog = page.getByRole("dialog", { name: "Exit live presentation?" });
+    const dialog = page.getByRole("dialog", { name: "Exit presentation?" });
     await dialog.waitFor();
     assert.deepEqual(await dialog.getByRole("button").allTextContents(), ["Cancel", "Exit"]);
     const cancel = dialog.getByRole("button", { name: "Cancel", exact: true });
@@ -344,14 +347,15 @@ try{
     Object.defineProperty(navigator, "language", { configurable: true, value: "zh-CN" });
   });
   await page.getByRole("button", { name: /^Group/i }).first().click();
-  await page.getByRole("button", { name: "Start new presentation" }).click();
+  await page.getByRole("button", { name: "New presentation" }).click();
   await page.getByRole("textbox", { name: "Presentation title" }).fill("Group rehearsal");
-  const continueToReady = () => page.getByRole("button", { name: "Review presentation" }).click();
+  const continueToReady = () => page.getByRole("button", { name: "Review" }).click();
   await continueToReady();
   await page.getByRole("button", { name: "Rehearse", exact: true }).click();
   const groupRehearseSetup = await checkTimerControls();
   await groupRehearseSetup.click();
   await page.getByRole("heading", { name: "Group setup" }).waitFor();
+  assert.equal(await save.innerText(), "Save");
   await continueToReady();
 
   await page.getByRole("button", { name: "Present", exact: true }).click();

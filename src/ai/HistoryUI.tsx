@@ -31,8 +31,10 @@ export function SaveRehearsalPanel({
         <span>Include transcript</span>
       </label>
       <button type="button" onClick={onSave} disabled={transcriptPending}
-        className="history-primary">{saved ? "Update saved rehearsal" : "Save rehearsal to history"}</button>
-      {saved && <p role="status" className="history-good">{hasUnsavedFeedback ? "New feedback available" : "Saved on this device"}</p>}
+        className="history-primary" aria-label={saved ? "Update rehearsal" : "Save rehearsal"}>
+        {saved ? "Update" : "Save"}
+      </button>
+      {saved && <p role="status" className="history-good">{hasUnsavedFeedback ? "New feedback" : "Saved"}</p>}
       {savingError && <p role="alert" className="history-warning">{savingError}</p>}
     </section>
   );
@@ -53,17 +55,18 @@ export function HistoryPanel({
     <section className="history-panel" aria-label="Past rehearsal history">
       <div className="history-heading">
         <h2>Rehearsal history</h2>
-        {compact && runs.length > 0 && <button type="button" onClick={() => setExpanded((s) => !s)} aria-expanded={expanded}>
-          {expanded ? "Hide" : "View"} history
+        {compact && runs.length > 0 && <button type="button" onClick={() => setExpanded((s) => !s)} aria-expanded={expanded}
+          aria-label={expanded ? "Hide history" : "View history"}>
+          {expanded ? "Hide" : "View"}
         </button>}
       </div>
       <p className="history-description">
-        {runs.length === 0 ? "No saved rehearsals" : `${runs.length} saved ${runs.length === 1 ? "run" : "runs"}`}
+        {runs.length === 0 ? "No rehearsals yet" : `${runs.length} ${runs.length === 1 ? "run" : "runs"}`}
       </p>
       {expanded && <>
         {runs.length > 0 && (
           <div className="history-stat-line">
-            <span>Typical duration · {stats.medianDuration === null ? "—" : time(stats.medianDuration)}</span>
+            <span>Typical time · {stats.medianDuration === null ? "—" : time(stats.medianDuration)}</span>
           </div>
         )}
         {hints.length > 0 && (
@@ -79,7 +82,6 @@ export function HistoryPanel({
         )}
         {runs.length > 0 && (
           <>
-            <h3>Saved sessions</h3>
             <div className="history-runs">
               {runs.slice(0, 10).map((run) => (
                 <details key={run.id}>
@@ -101,20 +103,20 @@ export function HistoryPanel({
                     ))}
                     {run.feedback && (
                       <div className="history-saved-feedback">
-                        <h4>AI rehearsal feedback</h4>
+                        <h4>Feedback</h4>
                         <FeedbackResults feedback={run.feedback} />
                       </div>
                     )}
                     <button type="button" className="history-delete" onClick={() => {
-                      if (window.confirm("Delete this rehearsal from this device?")) onDelete(run.id);
-                    }}>Delete this rehearsal</button>
+                      if (window.confirm("Delete rehearsal?")) onDelete(run.id);
+                    }}>Delete</button>
                   </div>
                 </details>
               ))}
             </div>
             <button type="button" className="history-clear" onClick={() => {
-              if (window.confirm("Delete all saved rehearsals for this presentation on this device?")) onClear();
-            }}>Clear this presentation's history</button>
+              if (window.confirm("Clear all rehearsal history for this presentation?")) onClear();
+            }}>Clear history</button>
           </>
         )}
       </>}
